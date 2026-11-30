@@ -837,6 +837,29 @@
       "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc-self-orchestrate"
     },
     {
+      "identifier": "urn:air:github.com:zeroasterisk:3dprinter",
+      "displayName": "3dprinter",
+      "type": "application/ai-skill+md",
+      "description": "Design, inspect, slice, and troubleshoot FDM 3D prints specifically for Alan's Artillery Sidewinder X2 (300x300x400 mm, 0.4 mm direct-drive Titan extruder, tempered glass bed) using Blender 5.3, Cura / PrusaSlicer, and watertight support-free CAD practices. Use whenever designing 3D-printable models, reviewing STL/3MF/G-code files, tuning slicer settings, diagnosing print failures (supports, delamination, bed adhesion), or publishing projects to zeroasterisk/3dprint.",
+      "tags": [
+        "3dprint",
+        "sidewinder-x2",
+        "blender",
+        "fdm",
+        "stl",
+        "cura",
+        "cad"
+      ],
+      "metadata": {
+        "source": "zeroasterisk/3dprint",
+        "tier": "zeroasterisk",
+        "audience": "personal",
+        "agents": "jetski,cloudcode",
+        "relativePath": "3dprinter"
+      },
+      "url": "https://github.com/zeroasterisk/3dprint/tree/main/skills/3dprinter"
+    },
+    {
       "identifier": "urn:air:github.com:google:agent-platform-deploy",
       "displayName": "agent-platform-deploy",
       "type": "application/ai-skill+md",

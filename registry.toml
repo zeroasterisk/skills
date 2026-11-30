@@ -138,6 +138,21 @@ include = [
   "adlc/**",
 ]
 
+# 3D printing & CAD workflow skills — github.com/zeroasterisk/3dprint
+[[source]]
+name = "zeroasterisk/3dprint"
+tier = "zeroasterisk"
+repo = "git@github.com:zeroasterisk/3dprint.git"
+url_base = "https://github.com/zeroasterisk/3dprint/tree/main/skills"
+publisher = "github.com"
+namespace = "zeroasterisk"
+path = "../3dprint/skills"
+audience = "personal"
+agents = ["jetski", "cloudcode"]
+include = [
+  "3dprinter",
+]
+
 # Google public skills — github.com/google/skills
 # Cloned into ./google-skills (gitignored, independent git repo).
 [[source]]
@@ -246,3 +261,6 @@ tags = ["council", "code-review", "subagents", "isolation", "multi-agent", "feed
 
 [skill.strata-graph]
 tags = ["graph", "visualization", "okf", "knowledge-graph", "atif", "trajectory", "html"]
+
+[skill.3dprinter]
+tags = ["3dprint", "sidewinder-x2", "blender", "fdm", "stl", "cura", "cad"]
