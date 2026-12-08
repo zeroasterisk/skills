@@ -65,10 +65,12 @@ This skill is designed to prevent generic, formulaic, or AI-sounding prose. It r
 
 ## Workflow: How to Write or Rewrite
 
-### Step 1: Deconstruct & Anchor
-- What is the real developer pain point or tension?
-- What is the common assumption being overturned?
-- What are the concrete, verifiable technical facts (named protocol fields, real numbers, error modes)?
+### Step 1: Deconstruct & Anchor (Structural Surgery First)
+When revising an existing draft, do **not** stop at sentence-level word polishing on top of a boring outline. Fix the structure first:
+- **Interesting beats merely "true" or informative:** Cut context-free stat dumps (raw win/loss breakdowns on a benchmark the reader has never felt), repetitive `Key takeaway:` boxes that add no new thought, and dutiful textbook trivia.
+- **Order sections by curiosity and hook, not taxonomy:** Lead with the most arresting, counterintuitive story (e.g., `"Agents cheat"`) and let the solution follow naturally from the reader's curiosity.
+- **Earn every number with a story or mechanic:** Before citing a metric, explain the concrete tradeoff or surprising twist that makes a builder care (or leave an explicit `<TODO>` placeholder for a real story/GIF instead of padding with filler).
+- What is the real developer pain point or tension? What common assumption breaks? What are the verifiable technical facts?
 
 ### Step 2: Draft in the Builder Register
 - **Cold Open (Grounded, Not Melodramatic):** Start with a relatable builder reality or honest rhetorical gut-check (*"Ask yourself: Can I change models today? ... I'm guessing your answer is 'not confidently'."*), not a fabricated disaster-movie hypothetical.

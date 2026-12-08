@@ -44,6 +44,7 @@ Evaluate the draft against Alan's Pragmatic Builder perspective.
 - [ ] **Every Section Ends with "How to Steal It":** Hands the reader a concrete, sized pattern they can apply in their own stack.
 - [ ] **Synthesis Beat Outranks the List:** The article elevates above a simple listicle to reveal a unifying architectural insight.
 - [ ] **No Overclaiming:** Unconfirmed numbers are marked "illustrative". Nuances and compromises are stated plainly.
+- [ ] **Interesting, Not Just "True" (No Context-Free Stat Dumps):** Every stat is earned by a concrete mechanic, trace, or twist the reader cares about. Cut lame stat soup and redundant `Key takeaway:` boxes; lead sections in curiosity/hook order, not textbook order.
 - [ ] **Zero Performative AI Wit or Melodrama:** No cutesy throwaway jokes, rhetorical chiasmus, or fabricated disaster-movie hypotheticals. Plain, relatable builder reality beats forced cleverness.
 - [ ] **Constructive Framing & Plain State:** Flip indirect double negatives into direct positive guidance, replace rigid absolutes with effort-vs-confidence tradeoffs, use practitioner phrasing (`"tools we are using today"`), and replace cryptic shorthand (`"empty diff"`) with plain state descriptions.
 - [ ] **Parallel Takeaway Labels & Low-Bar Escape Hatch:** Parallel failure stories end with crisp labels (`Failure mode: ...`), and starter CTAs offer a guilt-free Day-1 fallback where appropriate.

@@ -89,6 +89,9 @@ Alan describes himself as:
   - Avoid replacing simple verbs with inflated verbs like *serves as*, *boasts*, or *features*.
 
 ### Sentence Cadence & Rhythm (Burstiness)
+- **Story Before Stats (Interesting > Merely True):** Never dump dense score breakdowns (`36/52 wins; 8 losses, 8 timeouts vs. 98/208 wins...`) on a benchmark or system the reader has no mental model for. Explain the game mechanic, engineering trap, or surprising failure trace first so the reader cares, then drop 1-2 headline numbers.
+- **Structural Surgery Over Synonym Swaps:** When revising a flat draft, reorganize sections so the strongest hook leads (curiosity order over textbook order), cut dutiful tidbits and redundant `Key takeaway:` boxes, and drop explicit `<TODO>` placeholders where a real story, GIF, or ablation screenshot belongs.
+- **Punchy Imperative & Diagnostic Cadence:** Use tight imperative sequences (*"Change model. Version the harness. Version your skill."*) followed by rapid-fire builder questions (*"Higher score? Fewer tokens? More errors to recover from?"*) and a one-line standalone closer (*"If you don't do this, you don't know what factor matters."*).
 - Alternate between short, punchy declaratives and longer explanatory sentences.
 - Split dense multi-clause splices (especially `, and ...` or `...while...` run-ons) into clean standalone sentences, repeating the concrete noun instead of vague `"it"`.
 - Break embedded multi-part pairs (`"Include two kinds: A (...) and B (...)"`) into a quick 2-item bullet list so they scan at a glance.
