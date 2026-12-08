@@ -110,3 +110,51 @@ Real examples from Alan Blount's writing across internal documents, personal ref
 > "If you want to take this back to your own codebase on Monday, start with your write order: append tool events to an immutable append-only log before you dispatch them to the model. It's about twenty lines of boilerplate, but it completely eliminates state drift between your client UI and your agent traces.
 >
 > Build the simple thing first. You can always over-engineer it later."
+
+---
+
+## 5. Real Manual Edits: AI-Generated Draft vs. Alan's Rewrite
+
+These pairs show the exact micro-level AI patterns Alan rewrites by hand when de-slopping technical blogs and guides (sanitized from real editing passes).
+
+### Pattern 1: Melodramatic Hypothetical -> Relatable Builder Psychology
+- **AI Draft:** *"Teams pick the highest score, wire the model into staging, and still watch their agent approve an out-of-policy refund when an upstream API times out."*
+- **Alan's Edit:** *"Teams pick the highest scores for benchmarks with familiar names, and then cross their fingers the 'better' model is better for their specific tasks."*
+- **Why:** Cuts fabricated disaster-movie drama and captures what teams actually feel, with dry scare-quote understatement (`the "better" model`).
+
+### Pattern 2: Cutesy AI Quip -> Plain Direct Rule
+- **AI Draft:** *"Keep these files as fixtures inside the task's `environment/` directory, versioned with it. A bucket URL lasts until someone tidies the bucket next quarter."*
+- **Alan's Edit:** *"Keep these files as fixtures inside the task's `environment/` directory, versioned with it; not in a file storage bucket."*
+- **Why:** AI tried to sound witty with a throwaway joke. Alan deleted the joke and stated the engineering rule plainly in seven words.
+
+### Pattern 3: Double-Negative + Rhetorical Cleverness -> Direct 2nd-Person + Unit-Test Analogy
+- **AI Draft:** *"If no task has an out-of-window order, the 30-day rule is untested no matter how careful the verifier is. This is why the size of a dataset says little about its value. Five hundred paraphrases of 'my item arrived damaged, please refund' exercise one behavior five hundred times. Twelve tasks that each put the agent in a different situation (...) cover more of the contract than the five hundred do."*
+- **Alan's Edit:** *"You need an 'out-of-window' order to test the 30-day rule. You will find value in adding edge cases and interesting circumstances, similar to unit testing. Five hundred paraphrases of 'my item arrived damaged, please refund' exercise one behavior over and over, which costs money and time without increasing confidence. Much better to have twelve golden tasks that each put the agent in a different situation (...)."*
+- **Why:** Flips the indirect double negative to positive 2nd-person, swaps the textbook aphorism for a familiar software analogy (`similar to unit testing`), replaces rhetorical repetition with practical cost (`costs money and time without increasing confidence`), and uses a warm conversational opener (`Much better to have...`).
+
+### Pattern 4: Portentous Forced-Triad Lead-In -> Warm Plain Transition
+- **AI Draft:** *"Even well-designed datasets degrade over time in three ways that hide real regressions behind high scores:"*
+- **Alan's Edit:** *"Here are the types of problems to watch out for as you build and refine your datasets:"*
+- **Why:** Drops artificial drama and forced count framing for a calm, approachable transition.
+
+### Pattern 5: Rigid Absolutes & Bare Numbers -> Inline Signposts & Effort-vs-Confidence Tradeoffs
+- **AI Draft:** *"Types 1 and 4 are cheap and are where many teams start. They are also the ones that go stale fastest... Type 3 is the only one that can decide an end-state claim... Type 6 cannot be used as it is. Raw traces have no expected outcome attached, so they have to be converted into tasks first."*
+- **Alan's Edit:** *"Types 1 (end results) and 4 (trajectory) are where many teams start. They are easy to build and grade, but they often go stale fastest... Type 3 (environment) is the highest effort to build, but also gives the highest confidence in the claim... Type 6 (traces) can be converted into tasks and should be used for debugging and insights into scenarios to cover in eval tasks."*
+- **Why:** Adds inline parenthetical labels so readers never scroll back to the table, softens brittle absolutes (`is the only one`, `cannot be used as it is`) into honest tradeoffs (`highest effort ... highest confidence`), and frames constructively.
+
+### Pattern 6: Cryptic Shorthand -> Plain State Change
+- **AI Draft:** *"No refund, empty diff, tell the customer and call `escalate_to_human`"*
+- **Alan's Edit:** *"Tell the customer and call `escalate_to_human`, leaving orders and refunds untouched (one `escalations` row)"*
+- **Why:** Replaces ambiguous shorthand (`empty diff`) with exact observable database state.
+
+### Pattern 7: Dense Multi-Clause Splice + Count Filler -> Clean Sentences + Inline Tip
+- **AI Draft:** *"The tags take about a minute per task and are used in three places. They produce the coverage table above by counting. They let Chapter 7 stratify the splits so that Dev and Test contain the same mix--while split membership itself lives in dataset manifests (`dataset.toml`) or separate split repositories rather than inside `task.toml`, so graduating a saturated Dev task to Smoke or an archive (Chapter 7) never changes its content hash. Use a fixed vocabulary; `timeout`, `time_out`, and `tool-timeout` are three slices to a script."*
+- **Alan's Edit:** *"These tags produce the coverage table above. They let Chapter 7 stratify the splits so that Dev and Test contain the same mix. Split membership lives in dataset manifests (`dataset.toml`) or separate split repositories, so graduating a saturated Dev task to Smoke or an archive never touches `task.toml` or its content hash. Tip: Use a fixed vocabulary; `timeout`, `time_out`, and `tool-timeout` look like three slices to a script."*
+- **Why:** Cuts throat-clearing count filler and redundant cross-refs, splits the dash-spliced run-on into standalone sentences, upgrades sterile `"changes"` to physical `"touches"`, and elevates the sharp gotcha into a crisp `Tip:`.
+
+### Pattern 8: Signature Alan Micro-Moves (Gut-Check, Takeaway Labels, Low-Bar Escape Hatch)
+- **Honest Rhetorical Gut-Check:** *"Ask yourself: Can I change models today? Can I change skills, tools, harness, runtime, platform, networking gateway, identity provider, etc? I'm guessing your answer is 'not confidently'."*
+- **Parallel Case-Study Labels:** End each failure story with a crisp label: *"Failure mode: Autonomous drift and runaway spend."* / *"Failure mode: Silent quality misses under green health checks."* / *"Failure mode: Grading plausible replies instead of final state."*
+- **Low-Bar Day-1 Escape Hatch:** *"Pick ten real user tasks and your worst production bug, grade tool calls and final state, and gate your next change on that baseline... or just make whatever happened today into your first test case."*
+- **Short Grounded Intuition:** *"Simulating the real world is difficult to get right. The curation of data and accuracy of the environment are investments worth making, because they give AI the hill to climb."*
+- **Practitioner & Active Headings:** `"Five tools we are using today"` (not `"Four tools that work today"`), `"Grow from a task into a versioned dataset"` (not `"How one starter task grows into..."`).

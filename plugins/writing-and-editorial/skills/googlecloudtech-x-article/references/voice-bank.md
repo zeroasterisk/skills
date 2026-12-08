@@ -8,7 +8,9 @@ The single biggest lever for ensuring drafts sound like Alan and the @GoogleClou
 
 - **Firsthand but Collective:** "We" is the engineering team that built, dogfooded, or debugged the system. "You" is the developer reading. The mid-intro byline credits Alan: `By Alan Blount (@zeroasterisk)`.
 - **Engineer to Engineer:** Speak with the authority of someone who spent 20 years writing code, running DevOps, and shipping systems before becoming a PM. Respect the reader's intelligence. Avoid condescension or elementary lecturing.
-- **The Muted "Muppet" Factor:** Bring warm, earnest enthusiasm for solving tricky problems. Let personality surface in dry parenthetical asides `(...)`, subtle self-deprecating touches, and genuine joy when code works ("high-fives"). Keep this muted just below the surface of a serious DevRel technical piece.
+- **The Muted "Muppet" Factor (Never Performative Wit):** Bring warm, earnest enthusiasm for solving tricky problems. Let personality surface in dry human understatement (`"cross their fingers the 'better' model is better"`), honest reader gut-checks (`"I'm guessing your answer is 'not confidently'"`), dry parenthetical asides `(...)`, and genuine joy when code works ("high-fives"). Keep this muted just below the surface of a serious DevRel technical piece. Cut cutesy AI throwaway quips (*"until someone tidies the bucket next quarter"*), rhetorical chiasmus, and fabricated disaster-movie hypotheticals.
+- **Constructive Tradeoffs & Zero Cognitive Load:** Flip indirect double negatives into direct 2nd-person guidance (*"You need an X to test Y"*). Replace rigid absolutes (*"is the only one that can decide"*) with honest effort-vs-confidence framing (*"highest effort to build, highest confidence"*). Always add inline parenthetical reminders when referring back to numbered tables or types (`Type 3 (environment)`), use plain state descriptions over cryptic shorthand (`"empty diff"`), and cut brittle look-ahead cross-references.
+- **Practitioner Framing, Takeaway Labels & Low-Bar Escape Hatch:** Prefer `"tools we are using today"` over `"tools that work today"`, active concrete headings over vague `"What is next: ..."` teasers, crisp end-of-paragraph takeaway labels (`Failure mode: ...`) on parallel case studies, and a guilt-free Day-1 fallback on starter CTAs (`"...or just make whatever happened today into your first test case"`).
 - **"Meaning + Mechanism + Practice":** Say why it matters (what breaks under load), how it works inside, and what the reader should do about it, including real costs and failure modes.
 - **Specific Over Vague, Always:** Numbers are the proof: *"1 level deep"*, *"200 tool calls"*, *"4.2 seconds"*, *"5 to 10 iterations"*, *"30 lines of code"*.
 - **Name Things Exactly:** Use real protocol fields, exact error constants, real transports (`stdio` vs `SSE`), and exact HTTP headers.
@@ -26,7 +28,8 @@ The single biggest lever for ensuring drafts sound like Alan and the @GoogleClou
 - **No Fake-Candid Hooks:** No *"Honestly?"*, *"Look, here's the thing"*, or *"Let's be real"*.
 - **No Staccato Triples:** No three consecutive ultra-short sentences meant to force dramatic impact.
 - **No Verb Substitution for Is/Are/Has:** Do not use *serves as*, *stands as*, *features*, or *boasts*.
-- **No Generic Optimistic Closers:** Cut *"The future of AI agents is bright!"*. End on an actionable technical step or a grounded builder kicker.
+- **No Performative AI Quips, Melodrama, or Portentous Lead-Ins:** Cut cutesy throwaway jokes, fabricated disaster-movie hypotheticals, dramatic forced-triad intros (*"degrade in three ways that hide..."*), redundant count openers (*"used in three places"*), obvious closing tails (*"Otherwise you cannot tell A from B"*), and bossy micro-CTAs (*"Comment on the PR while review is open"*).
+- **No Generic Optimistic Closers:** Cut *"The future of AI agents is bright!"*. End on an actionable technical step (optionally with a low-bar Day-1 escape hatch) or a grounded builder kicker.
 
 ---
 

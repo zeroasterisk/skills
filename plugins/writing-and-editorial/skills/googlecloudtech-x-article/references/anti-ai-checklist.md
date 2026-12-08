@@ -24,6 +24,9 @@ Grep the draft mechanically. Any match is an immediate blocking failure.
 - [ ] **Correct Byline:** Must be placed mid-intro, bolded: `By Alan Blount (@zeroasterisk)`.
 - [ ] **Collective Voice (Not Diary):** Channel voice is collective `we` (the team) + `you` (the developer). No personal diary voice (`"I installed it on my Mac"`).
 - [ ] **Sentence-Case Headings:** Use sentence case (`## Building resilient agent loops`), not title case.
+- [ ] **No Bare Table/Number Back-References or Look-Ahead Sprawl:** Always include inline label reminders (`Type 3 (environment)`) when citing numbered types, and cut brittle forward chapter pointers.
+- [ ] **No Portentous Lead-Ins, Redundant Count Intros, or Bossy Micro-CTAs:** Cut dramatic forced-triad lead-ins, filler count openers (*"used in three places"*), obvious closing tails (*"Otherwise you cannot tell A from B"*), and bossy micro-CTAs (*"Comment on the PR while review is open"*).
+- [ ] **No Dense Multi-Clause Splices:** Split long run-ons into short standalone sentences, and break embedded multi-part pairs into short bullets.
 - [ ] **Straight Quotes:** Standard ASCII quotes (`"` and `'`), not curly quotes.
 
 ---
@@ -41,4 +44,7 @@ Evaluate the draft against Alan's Pragmatic Builder perspective.
 - [ ] **Every Section Ends with "How to Steal It":** Hands the reader a concrete, sized pattern they can apply in their own stack.
 - [ ] **Synthesis Beat Outranks the List:** The article elevates above a simple listicle to reveal a unifying architectural insight.
 - [ ] **No Overclaiming:** Unconfirmed numbers are marked "illustrative". Nuances and compromises are stated plainly.
+- [ ] **Zero Performative AI Wit or Melodrama:** No cutesy throwaway jokes, rhetorical chiasmus, or fabricated disaster-movie hypotheticals. Plain, relatable builder reality beats forced cleverness.
+- [ ] **Constructive Framing & Plain State:** Flip indirect double negatives into direct positive guidance, replace rigid absolutes with effort-vs-confidence tradeoffs, use practitioner phrasing (`"tools we are using today"`), and replace cryptic shorthand (`"empty diff"`) with plain state descriptions.
+- [ ] **Parallel Takeaway Labels & Low-Bar Escape Hatch:** Parallel failure stories end with crisp labels (`Failure mode: ...`), and starter CTAs offer a guilt-free Day-1 fallback where appropriate.
 - [ ] **Actionable Closer:** Closes with a runnable verification command, a repo link, or a pragmatic builder kicker, never generic optimism.

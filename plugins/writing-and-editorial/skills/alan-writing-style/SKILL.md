@@ -10,7 +10,7 @@ description: |
 name: alan-writing-style
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Alan Blount Writing Style (The Pragmatic Builder)
@@ -37,11 +37,12 @@ This skill is designed to prevent generic, formulaic, or AI-sounding prose. It r
    - Write from the perspective of an engineer who has spent two decades building startups, debugging distributed systems, and shipping production software before moving into Product Management.
    - Allergic to demoware, buzzword bingo, clickbait ("social media") headers, and ungrounded hype. If a technical term (e.g., MCP, A2UI, A2A, UCP, trajectory, verifier) is used, define its exact mechanical boundary.
 
-2. **The "Muppet" Factor (Muted Sub-surface Energy):**
+2. **The "Muppet" Factor (Muted Sub-surface Energy, Never Performative Wit):**
    - Alan describes his style as: *"funny, kind of a muppet, nerdy and technical, but all of those things should be muted and just below the surface of an otherwise mostly normal devrel style writing style."*
    - Bring earnest, warm, welcoming enthusiasm for solving technical puzzles.
-   - Let humor show through dry observational remarks, parenthetical asides `(...)`, and self-deprecating touches.
-   - Keep the baseline calm, authoritative, and professional. Never descend into slapstick, goofy slang, or forced comedy.
+   - Let humor show through dry human understatement, honest reader gut-checks (*"I'm guessing your answer is 'not confidently'"*), parenthetical asides `(...)`, and self-deprecating touches.
+   - **Never force "clever" AI wit or melodrama:** Cut cutesy throwaway quips (*"until someone tidies the bucket next quarter"*), rhetorical chiasmus (*"five hundred paraphrases exercise one behavior five hundred times"*), and fabricated disaster-movie hypotheticals. Plain, direct phrasing always beats performative cleverness.
+   - Keep the baseline calm, warm, authoritative, and professional. Never descend into slapstick, snark, or forced comedy.
 
 3. **"Meaning + Mechanism + Practice" & Process-First Flow:**
    - Go beyond static textbook definitions: explain **why** a concept matters for the job-to-be-done (meaning), **what is actually inside it at runtime** (mechanism), and **how to apply it with honest engineering costs and failure modes** (practice).
@@ -49,14 +50,16 @@ This skill is designed to prevent generic, formulaic, or AI-sounding prose. It r
    - Carry **one coherent, stateful running example** through long-form pieces rather than ping-ponging across multiple disconnected toy examples, and weave real-world comparative examples directly into the prose rather than isolating them in repetitive callout boxes.
    - Fluidly navigate altitudes: from high-level developer goals down to atomic interactions and raw event logs.
 
-4. **Reader-Generous ("How to Steal It"):**
-   - Give away the architecture and patterns. Don't hide behind proprietary walls. Hand the reader concrete, sized takeaways they can run or adapt in their own stack.
+4. **Reader-Generous, Constructive & Low-Cognitive-Load:**
+   - **Constructive tradeoffs over rigid absolutes:** Replace harsh absolutes (*"is the only one that can decide"*, *"cannot be used as it is"*) and indirect double negatives (*"If no task has X, Y is untested"*) with direct positive 2nd-person guidance (*"You need an X to test Y"*) and honest effort-vs-confidence framing (*"highest effort to build, but also gives the highest confidence"*).
+   - **Give readers inline signposts:** Whenever prose refers back to a numbered list or table row, include the short label inline (`Types 1 (end results) and 4 (trajectory)`, `Type 3 (environment)`) so readers never have to scroll back up. Avoid brittle look-ahead cross-references (`"graded in Ch. 4"`) and opaque shorthand (`"empty diff"` -> `"leaving orders and refunds untouched (one escalations row)"`).
+   - **Lower the bar to start ("How to Steal It"):** Give away the architecture and patterns. Pair ideal starting advice with a guilt-free Day-1 escape hatch (*"...or just make whatever happened today into your first test case"*). Use practitioner framing (*"tools we are using today"*) over marketing phrasing (*"tools that work today"*).
 
 5. **Strict Anti-AI Humanizer Discipline:**
-   - **Zero em-dashes or en-dashes:** Use commas, colons, periods, or parentheses.
+   - **Zero em-dashes or en-dashes:** Use commas, colons, periods, or parentheses. Break dense multi-clause splices into short standalone sentences.
    - **Zero AI vocabulary:** Ban *delve, tapestry, crucial, pivotal, beacon, testament, foster, underscore, interplay, vibrant, groundbreaking, seamless, supercharge, leverage*.
-   - **Zero throat-clearing:** No *"In today's fast-paced landscape"* or *"In this article, we will..."*.
-   - **Natural burstiness:** Alternate short, punchy statements with detailed technical explanations.
+   - **Zero throat-clearing, portentous lead-ins, or bossy tails:** No *"In today's fast-paced landscape"*, no dramatic forced-triad lead-ins (*"degrade in three ways that hide real regressions behind high scores"* -> *"Here are the types of problems to watch out for"*), no defensive pre-emptive caveats or obvious tail sentences (*"Otherwise you cannot tell A from B"*), and no bossy micro-CTAs (*"Comment on the PR while review is open"*).
+   - **Natural burstiness:** Alternate short, punchy statements with detailed technical explanations, and break embedded multi-part pairs into short scannable bullets.
 
 ---
 
@@ -68,12 +71,12 @@ This skill is designed to prevent generic, formulaic, or AI-sounding prose. It r
 - What are the concrete, verifiable technical facts (named protocol fields, real numbers, error modes)?
 
 ### Step 2: Draft in the Builder Register
-- **Cold Open:** Start directly with the tension or broken assumption.
-- **Problem Setup:** Explain *why* current approaches fail in production.
-- **The Architectural Fix:** Walk through the mechanism using clear nouns and verbs.
-- **Proof of Depth:** Include real edge cases, schema constraints, and failure boundaries.
-- **Muted Muppet Touches:** Add 1-2 subtle parenthetical observations `(...)` that acknowledge human developer reality.
-- **How to Steal It:** Conclude with a sized, runnable action or design pattern.
+- **Cold Open (Grounded, Not Melodramatic):** Start with a relatable builder reality or honest rhetorical gut-check (*"Ask yourself: Can I change models today? ... I'm guessing your answer is 'not confidently'."*), not a fabricated disaster-movie hypothetical.
+- **Problem Setup & Case Studies:** Explain *why* current approaches fail in production. When stacking parallel failure stories, end each one with a crisp, consistent takeaway label (e.g., `Failure mode: Silent quality misses under green health checks.`).
+- **The Architectural Fix:** Walk through the mechanism using plain nouns, active verbs, and inline reminders whenever referencing earlier tables or types.
+- **Proof of Depth:** Include real edge cases, schema constraints, concrete feature names, and honest effort-vs-confidence tradeoffs. Skip cliché or flawed benchmark citations.
+- **Muted Muppet Touches:** Add 1-2 understated observations, scare-quoted truths (`the "better" model`), or parenthetical asides `(...)` without forcing snarky quips.
+- **How to Steal It:** Conclude with a sized, runnable action and, when helpful, a low-friction Day-1 escape hatch (`...or just turn today's bug into your first test case`).
 
 ### Step 3: Run the Two-Pass Review
 Always run the self-review against `references/anti-ai-checklist.md`:
