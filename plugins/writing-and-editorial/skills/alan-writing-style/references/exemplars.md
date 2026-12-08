@@ -158,3 +158,20 @@ These pairs show the exact micro-level AI patterns Alan rewrites by hand when de
 - **Low-Bar Day-1 Escape Hatch:** *"Pick ten real user tasks and your worst production bug, grade tool calls and final state, and gate your next change on that baseline... or just make whatever happened today into your first test case."*
 - **Short Grounded Intuition:** *"Simulating the real world is difficult to get right. The curation of data and accuracy of the environment are investments worth making, because they give AI the hill to climb."*
 - **Practitioner & Active Headings:** `"Five tools we are using today"` (not `"Four tools that work today"`), `"Grow from a task into a versioned dataset"` (not `"How one starter task grows into..."`).
+
+### Pattern 9: Clinical Nominalization -> Active 2nd-Person & Human Grit
+- **AI Draft:** *"Two operational constraints apply. Traces contain PII, so nothing enters the eval pipeline until names, emails, addresses, and order identifiers have been replaced with synthetic tokens. And a random sample of traffic is mostly easy successes. Sample from where the signal is: ..."*
+- **Alan's Edit:** *"But you need to watch out for two main problems when using production traces. Traces will contain PII, so you must replace names, emails, addresses, and order identifiers with synthetic values. And you cannot simply random sample from prod traffic, you must hunt out problems like: ..."*
+- **Why:** Kills stiff nominalizations (`Two operational constraints apply`, `nothing enters the pipeline`) in favor of warm, direct 2nd-person action (`watch out for`, `you must replace`, `hunt out problems`).
+
+### Pattern 10: Polite Abstraction & Noir Quips -> Plain Grit & Direct Mechanics
+- **AI Draft (user speech):** *"They are poor at reproducing how real users write. ... Real customers paste a tracking number where the order number should go."*
+- **Alan's Edit:** *"Humans write differently than LLMs. ... Real customers paste a tracking number where the order number should go, use slang, abbreviations and curse words."*
+- **AI Draft (noir/staccato quips):** *"When a score goes red, the agent should be the only suspect."* / *"External URLs break."* / *"Containerization buys portability:"*
+- **Alan's Edit:** *"We need to limit side effects so after a score goes red, we know the agent is the reason."* / *"checked into source control."* / *"With this config you can now run..."*
+- **Why:** Drops AI's try-hard metaphors and 3-word quips for plain, grounded engineering language.
+
+### Pattern 11: Spreadsheet Precision & Visual Redundancy -> Narrative Ease
+- **AI Draft:** *"More than half of our 260 runs (147 of 260) spontaneously wrote their own Python helper scripts... across 924 trials."* (plus a full paragraph summarizing an ablation screenshot right above it).
+- **Alan's Edit:** *"Evals can be fun. ... More than half of our 250+ runs spontaneously wrote their own Python helper scripts... across 900+ trials."* (and cut the prose recap so the ablation matrix screenshot carries the proof cleanly).
+- **Why:** Keeps narrative articles readable by rounding spreadsheet counts, opening with warm human rhythm (`Evals can be fun.`), sticking to one core mechanic per story, and letting visuals speak without redundant prose.

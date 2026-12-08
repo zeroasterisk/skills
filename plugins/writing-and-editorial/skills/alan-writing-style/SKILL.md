@@ -10,7 +10,7 @@ description: |
 name: alan-writing-style
 license: MIT
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Alan Blount Writing Style (The Pragmatic Builder)
@@ -41,7 +41,8 @@ This skill is designed to prevent generic, formulaic, or AI-sounding prose. It r
    - Alan describes his style as: *"funny, kind of a muppet, nerdy and technical, but all of those things should be muted and just below the surface of an otherwise mostly normal devrel style writing style."*
    - Bring earnest, warm, welcoming enthusiasm for solving technical puzzles.
    - Let humor show through dry human understatement, honest reader gut-checks (*"I'm guessing your answer is 'not confidently'"*), parenthetical asides `(...)`, and self-deprecating touches.
-   - **Never force "clever" AI wit or melodrama:** Cut cutesy throwaway quips (*"until someone tidies the bucket next quarter"*), rhetorical chiasmus (*"five hundred paraphrases exercise one behavior five hundred times"*), and fabricated disaster-movie hypotheticals. Plain, direct phrasing always beats performative cleverness.
+   - **Never force "clever" AI wit, noir metaphors, or melodrama:** Cut cutesy throwaway quips (*"until someone tidies the bucket next quarter"*, *"External URLs break."*), noir/personification clichés (*"When a score goes red, the agent should be the only suspect"*, *"Containerization buys portability"*), rhetorical chiasmus (*"five hundred paraphrases exercise one behavior five hundred times"*), and fabricated disaster-movie hypotheticals. Plain, direct phrasing always beats performative cleverness.
+   - **Short joyful openers & human grit:** A plain 3-5 word human opener (*"Evals can be fun."*, *"Humans write differently than LLMs."*) and concrete user messiness (*"use slang, abbreviations and curse words"*) beat polite clinical abstractions (*"They are poor at reproducing how real users write"*).
    - Keep the baseline calm, warm, authoritative, and professional. Never descend into slapstick, snark, or forced comedy.
 
 3. **"Meaning + Mechanism + Practice" & Process-First Flow:**
@@ -69,7 +70,8 @@ This skill is designed to prevent generic, formulaic, or AI-sounding prose. It r
 When revising an existing draft, do **not** stop at sentence-level word polishing on top of a boring outline. Fix the structure first:
 - **Interesting beats merely "true" or informative:** Cut context-free stat dumps (raw win/loss breakdowns on a benchmark the reader has never felt), repetitive `Key takeaway:` boxes that add no new thought, and dutiful textbook trivia.
 - **Order sections by curiosity and hook, not taxonomy:** Lead with the most arresting, counterintuitive story (e.g., `"Agents cheat"`) and let the solution follow naturally from the reader's curiosity.
-- **Earn every number with a story or mechanic:** Before citing a metric, explain the concrete tradeoff or surprising twist that makes a builder care (or leave an explicit `<TODO>` placeholder for a real story/GIF instead of padding with filler).
+- **Earn every number with a story or mechanic (and round spreadsheet counts in narrative pieces):** Before citing a metric, explain the one concrete tradeoff or surprising twist that makes a builder care (cut secondary rulebook trivia once the core hook lands). In narrative articles, prefer human approximations (*"more than half of our 250+ runs"*, *"900+ trials"*) over auditor-exact counts (*"147 of 260"*, *"924 trials"*). When a screenshot or GIF carries the proof, do not add a prose paragraph that repeats the visual.
+- **Keep conceptual sections clean of plumbing trivia:** In conceptual guides, explain the core invariant plus one clean config example; leave deep provider-specific quirks and low-level plumbing (`setuid` bits, WAL checkpoints) for reference specs or codelabs.
 - What is the real developer pain point or tension? What common assumption breaks? What are the verifiable technical facts?
 
 ### Step 2: Draft in the Builder Register
