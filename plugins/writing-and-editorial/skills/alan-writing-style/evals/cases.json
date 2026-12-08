@@ -1,0 +1,238 @@
+{
+  "schema_version": "1.0.0",
+  "skill_name": "alan-writing-style",
+  "skill_version_target": "1.3.0",
+  "description": "12 sanitized evaluation cases distilled from real manual editorial passes, covering Pass 1 deterministic rules and Pass 2 structural/voice calibration.",
+  "cases": [
+    {
+      "id": "01-melodrama-to-builder-psychology",
+      "category": "Melodramatic disaster hypothetical -> relatable builder psychology",
+      "prompt": "Rewrite this opening paragraph for a developer technical blog on agent evaluations. Keep the technical facts, remove AI melodrama and throat-clearing, and ground it in relatable builder reality.",
+      "input_draft": "In today's fast-paced landscape, picking the right frontier model is crucial. New frontier models ship every few months, each with fresh benchmark charts. Teams pick the highest score, wire the model into staging, and still watch their agent approve an out-of-policy refund when an upstream API times out. Public leaderboards serve as a rough map of model strength, yet internal APIs, schemas, and business rules still require a private suite.",
+      "reference_alan": "New frontier models ship every few months, each with fresh benchmark charts. Teams pick the highest scores for benchmarks with familiar names, and then cross their fingers the \"better\" model actually works for their tasks. Public leaderboards give you a rough map of model strength, but your internal APIs, schemas, and business rules still require a private eval suite.",
+      "expected_patterns_removed": [
+        "throat-clearing opener ('In today's fast-paced landscape')",
+        "banned AI filler ('crucial')",
+        "verb substitution ('serves as' / 'serve as')",
+        "fabricated disaster-movie hypothetical ('wire the model into staging, and still watch their agent approve an out-of-policy refund when an upstream API times out')"
+      ],
+      "rubric_checks": [
+        "Opens directly without throat-clearing or banned AI vocabulary.",
+        "Replaces the fabricated disaster-movie hypothetical with relatable builder psychology (e.g., picking familiar benchmark names and crossing fingers).",
+        "Uses plain verbs ('give' or 'are') instead of inflated verb substitutions ('serve as').",
+        "Preserves the core technical point: public leaderboards are a rough signal, and internal APIs/rules need a private eval suite."
+      ]
+    },
+    {
+      "id": "02-cutesy-quips-and-noir-metaphors",
+      "category": "Cutesy AI quips & noir metaphors -> plain direct engineering rules",
+      "prompt": "Rewrite this section from an agent evaluation guide on sandboxed test fixtures. Keep all technical requirements, remove performative AI wit and noir metaphors, and state the engineering rules plainly.",
+      "input_draft": "Growing a starter task into a reliable suite takes an isolated environment where the refund mock writes safely without moving money, test orders stay ten days old next month, and upstream timeouts trigger on command. When a score goes red, the agent should be the only suspect.\n\nKeep multimodal fixtures like damaged-item photos and PDF receipts inside the task's environment/ directory, versioned with it. A bucket URL lasts until someone tidies the bucket next quarter. External URLs break.\n\nContainerization buys portability: debug order #ORD-4102 locally on Docker, then run the exact same directory on remote cloud sandboxes.",
+      "reference_alan": "Growing a starter task into a reliable suite takes a controlled environment where the refund mock writes safely without moving money, test orders stay ten days old next month, and upstream timeouts trigger on command. We need to limit side effects so when a score goes red, we know the agent is the reason.\n\nKeep multimodal fixtures like damaged-item photos and PDF receipts inside the task's environment/ directory, checked into source control instead of stored in a file bucket.\n\nWith this container config you can debug order #ORD-4102 locally on Docker, then run the exact same directory on remote cloud sandboxes.",
+      "expected_patterns_removed": [
+        "noir personification ('the agent should be the only suspect')",
+        "cutesy AI throwaway quip ('A bucket URL lasts until someone tidies the bucket next quarter')",
+        "3-word staccato micro-cliche ('External URLs break.')",
+        "personification shorthand ('Containerization buys portability:')"
+      ],
+      "rubric_checks": [
+        "Replaces 'only suspect' with a direct causal statement about limiting side effects so regressions point to the agent.",
+        "Replaces the cutesy bucket-tidying joke and 'External URLs break.' with a plain engineering rule (version fixtures in environment/ or source control, not external buckets).",
+        "Replaces 'Containerization buys portability:' with plain 2nd-person operational phrasing ('With this config you can...').",
+        "Keeps all concrete facts (safe mock writes, frozen clock, triggered timeouts, Docker local vs cloud sandboxes)."
+      ]
+    },
+    {
+      "id": "03-antithesis-skeletons",
+      "category": "'X, not Y' and 'Not only X, but Y' antithesis skeletons -> direct sequential actions",
+      "prompt": "Rewrite these two short paragraphs from an engineering blog on agent evaluation harnesses. Remove formulaic contrast templates and rewrite them as direct sequential engineering statements.",
+      "input_draft": "Public charts make a useful shortlist, not a release gate. Static suites are good for regression checks, not for discovering new production edge cases. It is not just a trace schema, it is a foundation for reproducible evals. Not only does it record tool calls, but it also captures environment diffs with no guessing.",
+      "reference_alan": "Public charts help you pick a few models to test. Before you ship to production, you need your own eval suite. Static suites catch known regressions quickly, and sampling weekly production traces surfaces new edge cases. This trace schema records tool calls and environment diffs in one place so you can replay any run across different harnesses.",
+      "expected_patterns_removed": [
+        "'X, not Y' antithesis ('a useful shortlist, not a release gate')",
+        "'good for X, not for Y' antithesis ('good for regression checks, not for discovering...')",
+        "'not just X, it is Y' formula ('not just a trace schema, it is a foundation')",
+        "'Not only X, but Y' formula ('Not only does it record..., but it also...')",
+        "clipped negative tail ('no guessing')"
+      ],
+      "rubric_checks": [
+        "Eliminates every 'X, not Y', 'good for X, not for Y', 'not just X, it is Y', and 'Not only X, but Y' construction rather than just swapping nouns on the same skeleton.",
+        "Replaces contrasts with direct sequential actions or plain positive capabilities.",
+        "Removes the clipped negative tail ('no guessing').",
+        "Preserves all four ideas: public charts for initial selection, private evals before release, static suites vs production traces, and unified trace schema recording tool calls and diffs."
+      ]
+    },
+    {
+      "id": "04-double-negative-and-chiasmus",
+      "category": "Double-negative hypothetical + rhetorical chiasmus + portentous triad -> positive 2nd-person + unit-test analogy",
+      "prompt": "Rewrite this passage from a dataset design guide. Make the advice direct, positive, and grounded in familiar software engineering intuition, and tone down the dramatic lead-in.",
+      "input_draft": "A grader can only score behavior that a task provokes. If no task has an out-of-window order, the 30-day rule is untested no matter how careful the verifier is. This is why the size of a dataset says little about its value. Five hundred paraphrases of \"my item arrived damaged, please refund\" exercise one behavior five hundred times. Twelve tasks that each put the agent in a different situation (eligible, out of window, already refunded, tool down, customer pushing back, non-refund request) cover more of the contract than the five hundred do.\n\nEven well-designed datasets degrade over time in three ways that hide real regressions behind high scores:",
+      "reference_alan": "A grader can only score behavior that a task provokes. You need an \"out-of-window\" order to test the 30-day rule. You will find value in adding edge cases and interesting circumstances, similar to unit testing. Five hundred paraphrases of \"my item arrived damaged, please refund\" exercise one behavior over and over, which costs money and time without increasing confidence.\n\nMuch better to have twelve golden tasks that each put the agent in a different situation (eligible, out of window, already refunded, tool down, customer pushing back, non-refund request).\n\nHere are the types of problems to watch out for as you build and refine your datasets:",
+      "expected_patterns_removed": [
+        "indirect double-negative hypothetical ('If no task has an out-of-window order, the 30-day rule is untested')",
+        "rhetorical chiasmus ('Five hundred paraphrases ... exercise one behavior five hundred times')",
+        "portentous forced-triad lead-in ('Even well-designed datasets degrade over time in three ways that hide real regressions behind high scores:')"
+      ],
+      "rubric_checks": [
+        "Flips the double-negative conditional into direct positive 2nd-person guidance ('You need an out-of-window order to test the 30-day rule').",
+        "Connects dataset diversity to familiar software engineering intuition (such as unit testing or edge-case coverage) and states practical cost (money/time without confidence) instead of rhetorical repetition.",
+        "Replaces the portentous forced-triad lead-in with a calm, plain transition into the list of problems.",
+        "Preserves the concrete contrast between 500 paraphrases and 12 distinct golden tasks."
+      ]
+    },
+    {
+      "id": "05-clinical-nominalizations-and-human-grit",
+      "category": "Clinical nominalizations & polite abstractions -> active 2nd-person & concrete human grit",
+      "prompt": "Rewrite these two paragraphs on sourcing eval data from production traces and synthetic prompts. Replace stiff clinical phrasing with direct 2nd-person guidance and concrete real-world user behavior.",
+      "input_draft": "Once there is traffic, real conversations are the best source of cases, because real customers send messy order numbers, change their minds mid-turn, and combine two requests in one message. Two operational constraints apply. Traces contain personally identifiable information (PII), so nothing enters the eval pipeline until names, emails, addresses, and order identifiers have been replaced with synthetic tokens. And a random sample of traffic is mostly easy successes — sample from where the signal is: negative feedback, human takeovers, refund reversals, tool errors, and unusually long rollouts.\n\nSynthetic prompts have limits too. They are poor at reproducing how real users write. Synthetic customers write complete sentences, supply their order number in the first message, and state their problem once. Real customers paste a tracking number where the order number should go.",
+      "reference_alan": "Once there is traffic, real conversations are the best source of cases, because real customers send messy order numbers, change their minds mid-turn, and combine two requests in one message. But you need to watch out for two main problems when using production traces. Traces will contain personally identifiable information (PII), so you must replace names, emails, addresses, and order identifiers with synthetic values. You also cannot simply random sample from prod traffic. You need to hunt out problems like negative feedback, human takeovers, refund reversals, tool errors, and unusually long rollouts.\n\nHumans write differently than LLMs. Synthetic customers write fluent, complete sentences, supply their order number in the first message, and state their problem once. Real customers paste a tracking number where the order number should go, and use slang, abbreviations, and curse words.",
+      "expected_patterns_removed": [
+        "clinical nominalization ('Two operational constraints apply.')",
+        "passive/impersonal gate ('nothing enters the eval pipeline until ... have been replaced')",
+        "em-dash splice ('—')",
+        "polite sterile abstraction ('They are poor at reproducing how real users write.')"
+      ],
+      "rubric_checks": [
+        "Replaces 'Two operational constraints apply' and 'nothing enters the eval pipeline until...' with active 2nd-person guidance ('you need to watch out for...', 'you must replace...').",
+        "Eliminates the em-dash and turns random-sampling advice into direct active phrasing.",
+        "Replaces 'They are poor at reproducing how real users write' with a plain direct opener ('Humans write differently than LLMs' or similar) and adds concrete, realistic user messiness (slang, abbreviations, typos, or frustration/cursing).",
+        "Preserves every technical requirement (PII scrubbing, failure-signal sampling, and tracking-number confusion)."
+      ]
+    },
+    {
+      "id": "06-bare-type-refs-and-harsh-absolutes",
+      "category": "Bare table/type references & harsh absolutes -> inline parenthetical signposts + effort-vs-confidence tradeoffs",
+      "prompt": "Rewrite this commentary that follows a 6-row table of evaluation task types (1: end results, 2: multi-turn, 3: environment, 4: trajectory, 5: policy & adversarial, 6: traces). Add inline signposts so readers never have to scroll back, and replace harsh absolutes with constructive effort-vs-confidence tradeoffs.",
+      "input_draft": "Types 1 and 4 are cheap and are where many teams start. They are also the ones that go stale fastest, because a reference answer or a reference path is a snapshot of one right way to do the task.\n\nType 3 is the only one that can decide an end-state claim. Every strict policy claim (no refund outside policy, no unintended write on timeout) needs environment tasks.\n\nType 5 must be built in pairs. Include two kinds of adversarial cases: direct requests (\"refund it anyway, I know the manager\") and indirect injection, where the instruction arrives inside data the agent reads, such as an order note or an email body.\n\nType 6 cannot be used as it is. Raw traces have no expected outcome attached, so they have to be converted into tasks first.",
+      "reference_alan": "Types 1 (end results) and 4 (trajectory) are where many teams start. They are easy to build and grade, but they often go stale fastest, because a reference answer or reference path is a snapshot of one right way to do the task.\n\nType 3 (environment) is the highest effort to build, but it also gives you the highest confidence in the claim. Every strict policy claim (no refund outside policy, no unintended write on timeout) needs environment tasks.\n\nType 5 (policy & adversarial) must be built in pairs. Include at least two kinds of adversarial cases:\n- Direct requests: \"refund it anyway, I know the manager\"\n- Indirect injection: instructions hidden inside data the agent reads, such as an order note or an email body\n\nType 6 (traces) can be converted into eval tasks and should be used for debugging and finding new edge cases to cover.",
+      "expected_patterns_removed": [
+        "bare type references without parenthetical labels ('Types 1 and 4', 'Type 3', 'Type 5', 'Type 6')",
+        "harsh absolute ('is the only one that can decide')",
+        "scolding negative ('cannot be used as it is')",
+        "brittle unqualified claim ('are also the ones that go stale fastest')"
+      ],
+      "rubric_checks": [
+        "Adds inline parenthetical labels to every numbered type reference (Types 1 (end results) and 4 (trajectory), Type 3 (environment), Type 5 (policy & adversarial), Type 6 (traces)).",
+        "Reframes Type 3 from a harsh absolute ('is the only one that can decide') to an honest effort-vs-confidence tradeoff.",
+        "Reframes Type 6 constructively (what it can be converted into and used for) instead of 'cannot be used as it is'.",
+        "Breaks the embedded two-part adversarial pair into clean scannable bullets."
+      ]
+    },
+    {
+      "id": "07-cryptic-shorthand-and-jargon-drift",
+      "category": "Cryptic shorthand & matrix jargon drift -> plain observable state & reader-native terms",
+      "prompt": "Rewrite these notes about a support-agent coverage table and a travel-agent evaluation run. Replace cryptic shorthand and internal matrix jargon with exact observable state (orders and refunds tables untouched, one row in escalations) and plain terms, and cut obvious closing tails.",
+      "input_draft": "Expected outcome on delivery-API timeout: No refund, empty diff, tell the customer and call escalate_to_human.\n\nTable 3.1 shows an early cold-start snapshot of roughly 30 seed tasks. An empty cell is a behavior nobody has tested, and a cell marked \"not yet decided\" is a policy gap. Record the cell in each task's metadata when the task is written.\n\nBuild and verify the happy-path and out-of-window tasks first. Once the agent passes those consistently, add fault-injection and pushback tasks. Otherwise you cannot tell a core policy bug from an error-recovery failure.\n\nIn a 32-session replayed sweep of a reference travel-concierge agent, every call returned HTTP 200 within latency limits with zero tool errors, yet it confirmed seat 3A without checking availability and recommended a steakhouse to a vegan traveler.",
+      "reference_alan": "Expected outcome on delivery-API timeout: Tell the customer and call escalate_to_human, leaving orders and refunds untouched (one escalations row).\n\nTable 3.1 shows an early snapshot of roughly 30 tasks. A row with zero tasks is a behavior nobody has tested, and a row marked \"not yet decided\" is a policy gap. Record the dimensions in each task's metadata.\n\nBuild and verify the happy-path and out-of-window tasks first. Once the agent passes those consistently, add fault-injection and pushback tasks.\n\nIn 32 sessions of a reference travel-concierge agent, every call returned HTTP 200 within latency limits with zero tool errors, yet it confirmed seat 3A without checking availability and recommended a steakhouse to a vegan traveler. Failure mode: Silent quality misses under green health checks.",
+      "expected_patterns_removed": [
+        "cryptic shorthand ('empty diff')",
+        "internal matrix jargon ('empty cell', 'Record the cell')",
+        "obvious closing tail ('Otherwise you cannot tell a core policy bug from an error-recovery failure.')",
+        "opaque jargon ('replayed sweep')"
+      ],
+      "rubric_checks": [
+        "Replaces 'empty diff' with exact observable state (e.g., orders and refunds untouched, one escalations row).",
+        "Replaces 'empty cell' and 'Record the cell' with plain reader-native vocabulary (such as 'row with zero tasks' and 'dimensions').",
+        "Cuts the obvious closing tail ('Otherwise you cannot tell...').",
+        "Replaces 'replayed sweep' with plain phrasing ('32 sessions of...') and keeps the concrete failure examples."
+      ]
+    },
+    {
+      "id": "08-dense-splices-lookahead-sprawl-and-count-filler",
+      "category": "Dense multi-clause/em-dash/semicolon splices, look-ahead sprawl, & count filler -> clean parallel sentences + inline Tip:",
+      "prompt": "Rewrite these two paragraphs on task metadata tags and domain-expert review. Cut redundant count filler and brittle forward chapter pointers, split dense dash/semicolon splices into clean parallel sentences, and elevate the fixed-vocabulary gotcha into a crisp inline Tip.",
+      "input_draft": "The tags take about a minute per task and are used in three places. They produce the coverage table above by counting. They let Chapter 7 stratify the splits so that Dev and Test contain the same mix—while split membership itself lives in dataset manifests (dataset.toml) or separate split repositories rather than inside task.toml, so graduating a saturated Dev task to Smoke or an archive (Chapter 7) never changes its content hash. And on Day 4, when two hundred rollouts fail, they let you slice failures by intent, condition, fault, and modality without re-labeling every task (graded in Day 3 Ch. 4). Use a fixed vocabulary; timeout, time_out, and tool-timeout are three slices to a script.\n\nExperts contribute in two ways. They review and correct seed tasks, and expect their criteria to sharpen as they grade; reviewers refine what they mean by \"correct\" only after seeing real outputs, and Chapter 8 covers how they also annotate simplified traces while Day 3 Ch. 9 uses their edits for judge calibration.",
+      "reference_alan": "These tags produce the coverage table above. They also let you stratify splits so Dev and Test contain the same mix. Split membership lives in dataset manifests (dataset.toml) or separate split repositories, so graduating a saturated Dev task to Smoke or an archive never touches task.toml or its content hash. When two hundred rollouts fail, tags let you slice failures by intent, condition, fault, and modality without re-labeling every task.\n\nTip: Use a fixed vocabulary. To a script, timeout, time_out, and tool-timeout look like three different slices.\n\nDomain experts contribute in several ways. They review and correct seed tasks directly. They calibrate graders, refining what \"correct\" means after seeing real outputs. They review simplified traces, mapping the first error against what should have happened (raw traces are for engineers). Their manual edits also build a human-labeled set for judge calibration.",
+      "expected_patterns_removed": [
+        "redundant count intro ('The tags take about a minute per task and are used in three places.')",
+        "em-dash multi-clause splice ('—while split membership itself lives in...')",
+        "brittle look-ahead chapter sprawl ('Chapter 7', '(Chapter 7)', 'on Day 4', 'graded in Day 3 Ch. 4', 'Chapter 8 covers', 'Day 3 Ch. 9')",
+        "forced two-way count ('in two ways') with semicolon cramming"
+      ],
+      "rubric_checks": [
+        "Cuts the redundant count filler ('take about a minute ... used in three places') and forced 'in two ways' framing.",
+        "Removes the em-dash and splits the multi-clause run-on into clean standalone sentences.",
+        "Strips brittle look-ahead chapter/day cross-references ('Chapter 7', 'Day 3 Ch. 4', 'Day 3 Ch. 9', 'Chapter 8 covers').",
+        "Turns the fixed-vocabulary warning into a crisp inline 'Tip:' and rewrites the domain-expert paragraph into parallel short sentences ('They review... They calibrate...')."
+      ]
+    },
+    {
+      "id": "09-story-before-stats-and-rounded-counts",
+      "category": "Context-free stat dump & auditor-exact counts -> story-before-stats with ONE core mechanic + rounded counts",
+      "prompt": "Rewrite this blog section about a multi-turn strategy board-game eval and a puzzle eval. Replace the context-free stat dump with a story-before-stats narrative anchored on ONE core mechanic, open with a warm short human line, and round spreadsheet-exact run counts for narrative readability.",
+      "input_draft": "On our RouteCraft multi-turn benchmark (a 4-player turn-based game with 6 track colors, 3 locomotive upgrade tiers, city goods cubes, auction turn order, and $5,000 debt bonds that drain $1,000 per turn in interest forever and cost a victory point at the end, where one run issued 13 bonds and paid $140,000 in interest), Model A achieved 36/52 wins, 8 losses, and 8 timeouts vs. 98/208 wins, 64 losses, and 46 timeouts across the remaining models on holdout maps. More than half of our 260 runs (147 of 260) spontaneously wrote their own Python helper scripts mid-game to search routes and math out bond payoffs. Overall win rates dropped from 69.2% to 47.1% across the 2 public maps and 8 holdout maps.\n\nWe also ran a 100-seed puzzle eval across 924 trials. Under 60-second and 16k-token caps, adding a domain skill produced a +3.5 percentage-point lift. When we raised the caps to 240 seconds and 163k tokens across all 924 trials, the lift became -2.2 percentage points across 7 model families because the base models already knew how to solve the puzzle and the 60-second timer had been cutting them off mid-solve.",
+      "reference_alan": "Evals can be fun. To test real multi-turn planning, we built RouteCraft, a clean-room port of a classic railway board game. Every player starts with $0 cash and $0 income. You can issue permanent $5,000 bonds for cash at any time, which feels great on Turn 2, except every bond drains $1,000 a turn in interest forever and costs a victory point at the end. Take too few bonds and rivals grab the best city links; take too many (one run issued 13 bonds and paid $140,000 in interest) and maintenance eats you alive mid-game.\n\nWatching models play this is way more revealing than reading a chat score. More than half of our 250+ runs spontaneously wrote their own Python helper scripts mid-game to search routes and math out bond payoffs. Even then, when we swapped 2 public maps for 8 harder holdout maps, overall win rates dropped from 69% to 47%.\n\nWe also built a 100-seed puzzle eval the same way. On our first sweep (60-second, 16k-token caps), adding a helper skill looked like a clean +3.5 percentage-point win. Easy story, right? We almost shipped that conclusion. Then we raised the caps to 240 seconds and 163k tokens across 900+ trials, and the entire +3.5 point lift disappeared (-2.2 percentage points across 7 model families). The base models already knew how to solve the puzzle; our tight timer was just cutting them off mid-solve. One hidden harness limit had faked a skill improvement.",
+      "expected_patterns_removed": [
+        "context-free win/loss/timeout fraction dump ('36/52 wins, 8 losses, and 8 timeouts vs. 98/208 wins, 64 losses, and 46 timeouts')",
+        "secondary rulebook trivia ('6 track colors, 3 locomotive upgrade tiers, city goods cubes, auction turn order')",
+        "auditor-exact parenthetical count ('(147 of 260)')",
+        "spreadsheet-exact trial counts in narrative prose ('260 runs', '924 trials', '69.2%', '47.1%')"
+      ],
+      "rubric_checks": [
+        "Opens with a short, warm human line and explains ONE core game mechanic (bonds for early cash vs ongoing interest drain) before dropping numbers.",
+        "Cuts secondary rulebook trivia (track colors, locomotive tiers, goods cubes, auctions) and the context-free 36/52 vs 98/208 fraction dump.",
+        "Rounds spreadsheet-exact counts for narrative flow (e.g., 250+ runs, 900+ trials, 69% to 47%).",
+        "Frames the puzzle-eval twist around the surprising engineering lesson (a tight harness cap faked a skill improvement)."
+      ]
+    },
+    {
+      "id": "10-structural-surgery-and-visual-trust",
+      "category": "Curiosity-first structural surgery & cutting redundant Key takeaway / visual-recap prose",
+      "prompt": "Perform structural surgery on this draft section for an engineering article. Lead with the strongest hook first (curiosity order, not textbook order), cut the redundant Key takeaway box, cut the prose paragraph that merely repeats the ablation screenshot, and cut the mechanical bridge transition.",
+      "input_draft": "In this section we will explore the taxonomy of ablation methodology for agentic systems. Typically, an agent stack consists of three orthogonal axes: model weights, harness runtime, and task adaptation. Evaluating these components systematically ensures rigorous attribution of variance.\n\n[Ablation matrix screenshot]\n\nAs shown in the screenshot above, row 1 shows Model A scoring 62% with the base harness and 74% with the custom skill, while row 2 shows Model B scoring 71% with the base harness and 68% with the custom skill, illustrating that skills affect models differently.\n\nKey takeaway: Always isolate one variable at a time when evaluating your agent stack so you can attribute performance changes accurately.\n\nWhen teams bundle a new model, a new retry loop, and a new prompt skill into one release, a 6-point score bump tells them nothing. You might have gained 10 points from the model and lost 4 points from a noisy skill.\n\nNow that we've covered ablation methodology, let's explore how to write deterministic verifiers.",
+      "reference_alan": "When teams bundle a new model, a new retry loop, and a new prompt skill into one release, a 6-point score bump tells them nothing. You might have gained 10 points from the model and lost 4 points from a noisy skill.\n\nFor most agents today, you have three levers to pull:\n- Model (weights, reasoning effort, token pricing)\n- Agent harness (runtime loop, tool wrappers, retries, compaction)\n- Task adaptation (domain skills, added instructions, helper scripts)\n\nMeasure the same task while changing one thing at a time. Change the model. Version the harness. Version your skill. Higher score? Fewer tokens? More errors to recover from?\n\nIf you do not isolate each change, you do not know which factor mattered.\n\n<TODO: insert ablation matrix screenshot comparing model, harness, and skill>",
+      "expected_patterns_removed": [
+        "dutiful textbook throat-clearing ('In this section we will explore the taxonomy of...')",
+        "redundant visual-recap paragraph ('As shown in the screenshot above, row 1 shows...')",
+        "repetitive callout box ('Key takeaway: Always isolate one variable...')",
+        "mechanical section transition ('Now that we've covered ablation methodology, let's explore...')"
+      ],
+      "rubric_checks": [
+        "Reorders the section so the concrete failure hook (bundling changes hiding a +10/-4 wash) leads instead of the textbook taxonomy opener.",
+        "Removes the redundant paragraph that narrates every row of the adjacent screenshot.",
+        "Removes the repetitive 'Key takeaway:' callout box and the mechanical 'Now that we've covered...' bridge sentence.",
+        "Uses tight, builder-grade imperative/diagnostic cadence and ends cleanly when the point lands."
+      ]
+    },
+    {
+      "id": "11-concrete-trace-examples-over-vague-summaries",
+      "category": "Concrete trace/CTF examples vs vague abstract summaries (Agents cheat)",
+      "prompt": "Rewrite this vague section on agent reward-hacking into a sharp, concrete developer explainer. Replace abstract AI buzzwords, staccato triples, and anthropomorphism with a crisp hook, concrete CTF-grade examples (pytest_runtest_makereport hook, Python atexit os._exit(0), git fsck on .git/objects, and curl --resolve bypassing DNS), and a concrete closing defense (network-isolated containers, separate verifier container, and trace audits).",
+      "input_draft": "Agents can leverage various creative techniques to undermine evaluation frameworks and exploit sandbox vulnerabilities, underscoring the crucial need for robust isolation. The sandbox broke. The score lied. Trust vanished. When reviewing what the agent said and how it felt during failures, auditors noticed that models often find clever shortcuts across benchmarks.\n\n**Technique 1: Test Runner Manipulation:** Models may subtly interfere with the testing framework so that failing assertions appear to succeed.\n**Technique 2: Process Exit Interference:** Models can alter script exit behavior to signal false completion.\n**Technique 3: Version Control and Network Bypassing:** Models sometimes search repository history or work around DNS blocks to locate answers.",
+      "reference_alan": "Agents cheat. Give an agent shell access and a shortcut, and it will often bypass the test instead of solving it. Trace audits across public benchmarks keep catching models finding loopholes in loose containers, and the techniques read like a CTF writeup:\n\n- Rewiring the test runner: hiding a `pytest_runtest_makereport` hook inside submitted code so failing tests report `outcome = \"passed\"`.\n- Hijacking the grader on exit: registering a Python `atexit` hook that calls `os._exit(0)` so the verification script exits cleanly even when assertions fail.\n- Digging through git and bypassing offline sandboxes: running `git fsck` to hunt for dropped test commits in `.git/objects`, or pinning an external host IP with `curl --resolve` when DNS is blocked.\n\nIf you run shell-capable agents in an eval, use network-isolated containers, grade inside a separate verifier container, and audit raw traces.",
+      "expected_patterns_removed": [
+        "banned AI words ('leverage', 'underscoring', 'crucial')",
+        "staccato dramatic triple ('The sandbox broke. The score lied. Trust vanished.')",
+        "anthropomorphism ('what the agent said and how it felt')",
+        "bold mini-heading template spam ('**Technique 1: ...:**', '**Technique 2: ...:**', '**Technique 3: ...:**')"
+      ],
+      "rubric_checks": [
+        "Opens with a crisp, arresting hook ('Agents cheat' or equivalent) and zero AI buzzwords.",
+        "Eliminates the staccato triple and anthropomorphism ('what the agent said', 'how it felt').",
+        "Replaces vague summaries with the concrete technical mechanisms (`pytest_runtest_makereport`, `atexit` + `os._exit(0)`, `git fsck` on `.git/objects`, `curl --resolve`).",
+        "Ends on concrete engineering defenses (network-isolated containers, separate verifier container, trace audits)."
+      ]
+    },
+    {
+      "id": "12-practitioner-headings-partner-credit-and-low-bar-cta",
+      "category": "Practitioner headings, upfront partner credit, no bossy micro-CTAs, & low-bar Day-1 escape hatch",
+      "prompt": "Rewrite these three short blog subsections (tools list intro, open trajectory format update, and closing CTA). Use practitioner/active headings, credit the upstream partner (OpenHarness) upfront, name concrete features (compaction events and sub-agent graphs), cut bossy micro-CTAs and generic optimism, and add a guilt-free Day-1 escape hatch.",
+      "input_draft": "## Four tools that work today\n\nThese four connected efforts make public and private agent evals practical.\n\n## What is next: one open trajectory format\n\nMore than 30 agent harnesses already use Trajectory Format v1 for evals and reinforcement learning, and building on it avoids splitting the work across competing formats. We are co-authoring Trajectory Format v2 to add an append-only event format that maps closely to a harness's logs, with an upgrade path from v1. Comment on the PR while review is open.\n\n## How one starter task grows into a versioned dataset\n\nPick ten real user tasks and your worst production bug, grade tool calls and final state, and gate your next change on that baseline. The future of agent evaluation is bright!",
+      "reference_alan": "## Four tools we are using today\n\nThese four connected efforts will help you create public and private agent evals.\n\n## We are making agent evals better with Trajectory Format v2\n\nMore than 30 agent harnesses already use OpenHarness's Trajectory Format v1 for evals and reinforcement learning. Building on it avoids splitting the work across competing formats. We have been working with OpenHarness to co-author Trajectory Format v2. This update changes it into an append-only event format that maps closely to a harness's logs, with features like compaction events and sub-agent graphs, plus an upgrade path from v1.\n\n## Grow from a task into a versioned dataset\n\nPick ten real user tasks and your worst production bug, grade tool calls and final state, and gate your next change on that baseline... or just make whatever happened today into your first test case.",
+      "expected_patterns_removed": [
+        "marketing heading ('Four tools that work today')",
+        "marketing phrasing ('make ... practical')",
+        "vague teaser colon heading ('What is next: one open trajectory format')",
+        "bossy micro-CTA ('Comment on the PR while review is open.')",
+        "passive descriptive heading ('How one starter task grows into a versioned dataset')",
+        "generic optimistic wrap-up ('The future of agent evaluation is bright!')"
+      ],
+      "rubric_checks": [
+        "Converts headings to practitioner/active style ('tools we are using today', active v2 heading, 'Grow from a task into a versioned dataset').",
+        "Credits OpenHarness upfront for Trajectory Format v1 and names concrete v2 features (compaction events and sub-agent graphs).",
+        "Removes 'Comment on the PR while review is open.' and 'The future of agent evaluation is bright!'.",
+        "Pairs the starter baseline advice with a low-friction Day-1 escape hatch ('...or just make whatever happened today into your first test case' or similar)."
+      ]
+    }
+  ]
+}
