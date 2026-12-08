@@ -17,7 +17,7 @@ Grep the draft mechanically. Any match is an immediate blocking failure.
   - `In today's fast-paced AI landscape`, `In this article/post we will`, `It is important to note`, `At its core`, `Fundamentally`, `Without further ado`.
 - [ ] **No Staccato Triples:** No three consecutive short (< 8 words) sentences creating artificial drama.
 - [ ] **No Verb Inflation for Simple Verbs:** No *serves as*, *stands as*, *features*, or *boasts* where *is*, *are*, or *has* belongs.
-- [ ] **No "Not Only X, But Y" or Clipped Negation:** Cut *not only... but also* or clipped tails like *no guessing*.
+- [ ] **No "X, Not Y" or "Not Only X, But Y" Antithesis Patterns (or Clipped Negation):** Cut BOTH *"not only... but also"* AND *"X, not Y"* / *"good for X, not for Y"* (*"Public charts make a useful shortlist, not a release gate"* -> *"Public charts help you pick a few models to test. Before you ship, you need your own evals."*). Break the contrast skeleton into direct sequential actions instead of rewording inside it. Also cut clipped tails like *"no guessing"*.
 - [ ] **No Forced Groups of Three:** Check lists and sentences; do not artificially group ideas in triads.
 - [ ] **No Decorative Emojis:** No 🚀, 💡, ✅, 🔥 in titles, headings, or bullet items.
 - [ ] **No Bold Mini-Headings on Every Bullet:** Avoid lists where every bullet begins with `**Label:**`.

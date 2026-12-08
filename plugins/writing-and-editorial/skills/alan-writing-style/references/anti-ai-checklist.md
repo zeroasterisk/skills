@@ -14,7 +14,7 @@ Scan the text mechanically. Any match requires an immediate rewrite.
   - Corporate/throat-clearing openers: `In today's fast-paced landscape`, `In this article/post we will`, `It's important to remember/note`, `At its core`, `Fundamentally`, `Without further ado`.
 - [ ] **No Staccato Triples:** No three consecutive ultra-short sentences (< 8 words) creating forced dramatic punchlines (e.g., *"Then everything changed. The model failed. A new era began."*).
 - [ ] **No Verb Substitution for Simple Verbs:** No replacing *is*, *are*, or *has* with *serves as*, *stands as*, *features*, or *boasts*.
-- [ ] **No "Not Only X, But Y" or Clipped Negative Endings:** Remove formulaic negations like *"It's not just a tool, it's a platform"* or *"no guessing"*.
+- [ ] **No "X, Not Y" or "Not Only X, But Y" Antithesis Patterns (or Clipped Negative Endings):** Remove BOTH formulaic contrast templates: *"It's not just a tool, it's a platform"* AND *"X, not Y"* / *"good for X, not for Y"* (*"Public charts make a useful shortlist, not a release gate"* -> *"Public charts help you pick a few models to test. Before you ship, you need your own evals."*). Never just swap words onto the same `"X, not Y"` skeleton; rewrite into direct sequential actions. Also cut clipped tails like *"no guessing"*.
 - [ ] **No Forced Groups of Three:** Check lists and sentences; do not force items into neat triads.
 - [ ] **No Decorative Emojis:** No 🚀, 💡, ✅, 🔥 in titles, headings, or bullet points.
 - [ ] **No Bold Mini-Headings on Every Bullet:** Avoid vertical lists where every single bullet point starts with `**Topic Name:**`. Write fluent paragraphs or natural lists.
