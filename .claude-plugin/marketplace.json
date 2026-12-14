@@ -203,7 +203,6 @@
       "description": "Authoring, voice matching, style refinement, and anti-AI humanization tools for technical writing and social content.",
       "skills": [
         "./plugins/writing-and-editorial/skills/alan-writing-style",
-        "./plugins/writing-and-editorial/skills/googlecloudtech-x-article",
         "./plugins/writing-and-editorial/skills/humanizer"
       ]
     }

@@ -250,9 +250,6 @@ tags = ["trends", "plushcap", "goodailist", "ai", "github", "repos", "market-int
 [skill.humanizer]
 tags = ["writing", "humanizer", "style", "editing", "ai-detection", "copywriting"]
 
-[skill.googlecloudtech-x-article]
-tags = ["writing", "x-article", "google-cloud", "devrel", "plushcap", "trends", "gemini-platform"]
-
 [skill.alan-writing-style]
 tags = ["writing", "voice", "style", "humanizer", "devrel", "alanblount"]
 
