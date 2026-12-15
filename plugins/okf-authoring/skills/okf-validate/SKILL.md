@@ -1,12 +1,14 @@
 ---
 name: okf-validate
-description: Validate an Open Knowledge Format (OKF) v0.2 knowledge bundle for §11 conformance and trust-signal well-formedness, reporting everything as advisories and never rejecting a bundle for optional, unknown, or broken content. Checks that every non-reserved markdown file has parseable frontmatter with a non-empty type, that a root index.md declaring okf_version and any log.md follow their reserved structure, and that provenance/trust frontmatter is well-formed (actor convention, generated/verified shape, no stored credibility score). Prefers shelling out to an installed validator (okfcli/okf validate, factile, openknowledge) but falls back to explaining and running the checks entirely by hand with zero OKF binaries. Use when asked to validate, lint, or conformance-check an OKF bundle.
+description: "[Deprecated — prefer official upstream okf-generate validate.py for OKF v0.3] Validate an Open Knowledge Format (OKF) v0.2 knowledge bundle for §11 conformance and trust-signal well-formedness, reporting everything as advisories and never rejecting a bundle for optional, unknown, or broken content. Checks parseable frontmatter with a non-empty type, reserved root index.md and log.md structure, and provenance/trust frontmatter shapes. Use okf-migrate to assess v0.2-to-v0.3 migrations, or upstream open-knowledge-format okf-generate for v0.3 validation."
 license: Apache-2.0
 metadata:
   version: "1.0.0"
 ---
 
-# Validate an OKF v0.2 bundle
+# Validate an OKF v0.2 bundle (Deprecated)
+
+> **Deprecated for OKF v0.3:** Prefer the official upstream [`okf-generate`](https://github.com/open-knowledge-format/open-knowledge-format/tree/main/skills/okf-generate) skill (including its `validate.py` validator) from [`open-knowledge-format/open-knowledge-format`](https://github.com/open-knowledge-format/open-knowledge-format) for OKF v0.3 spec conformance and field-shape checks. For **CI governance gates** that upstream `validate.py` intentionally leaves as `info`-only (minimum trust tiers via `--require-tier`, staleness and orphan-concept exit gates, or Protobuf round-trip checks), layer `binder review --strict` and `okf-proto export` alongside `validate.py`. To assess existing v0.1/v0.2 bundles or tooling for v0.3 migration, use **`okf-migrate`**. This skill is retained only for legacy OKF v0.2 reference.
 
 This skill checks a bundle against **OKF v0.2 §11 conformance** and the
 well-formedness of its optional trust vocabulary, and produces an **advisory

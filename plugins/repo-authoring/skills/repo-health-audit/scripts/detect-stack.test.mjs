@@ -1,0 +1,320 @@
+#!/usr/bin/env node
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import {
+  checkPythonOutdated,
+  discoverSubprojects,
+  parseArgs,
+  parsePyProject,
+  parseRequirements,
+  parseUvLock,
+  scanTarget,
+} from './detect-stack.mjs';
+
+const SCRIPT_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'detect-stack.mjs',
+);
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'detect-stack-test-'));
+  try {
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function writeFile(filePath, content = '') {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content, 'utf8');
+}
+
+test('parseArgs handles repeatable workflow/subprojects flags and cwd fallback', () => {
+  const defaultOpts = parseArgs([]);
+  assert.deepEqual(defaultOpts.targets, [process.cwd()]);
+
+  const subOnly = parseArgs([
+    '--subprojects-dir',
+    '/tmp/a',
+    '--subprojects-dir=/tmp/b',
+    '--subprojects-dir',
+    '/tmp/a',
+    '--workflow-dir',
+    '/tmp/wf1',
+    '--workflow-dir=/tmp/wf2',
+  ]);
+  assert.deepEqual(subOnly.targets, []);
+  assert.deepEqual(subOnly.subprojectsDirs, ['/tmp/a', '/tmp/b']);
+  assert.deepEqual(subOnly.workflowDirs, ['/tmp/wf1', '/tmp/wf2']);
+
+  assert.throws(() => parseArgs(['--workflow-dir']), /Missing value for --workflow-dir/);
+  assert.throws(
+    () => parseArgs(['--subprojects-dir', '--json']),
+    /Missing value for --subprojects-dir/,
+  );
+});
+
+test('discoverSubprojects returns sorted manifest-bearing subdirs respecting maxDepth and skips', () => {
+  withTempDir((root) => {
+    writeFile(path.join(root, 'zeta', 'go.mod'), 'module example.com/zeta\n');
+    writeFile(path.join(root, 'alpha', 'nested', 'Dockerfile.prod'), 'FROM scratch\n');
+    writeFile(path.join(root, 'beta', 'requirements-dev.txt'), 'pytest==8.0.0\n');
+    writeFile(path.join(root, 'gamma', 'work', 'go.work'), 'go 1.26\n');
+    fs.mkdirSync(path.join(root, 'ios-app', 'App.xcodeproj'), { recursive: true });
+    writeFile(path.join(root, 'deep', 'a', 'b', 'c', 'Cargo.toml'), '[package]\n');
+    writeFile(path.join(root, 'empty-notes', 'README.md'), '# docs only\n');
+    writeFile(path.join(root, '.hidden', 'package.json'), '{}\n');
+    writeFile(path.join(root, 'node_modules', 'pkg', 'package.json'), '{}\n');
+    writeFile(path.join(root, 'plain-file.txt'), 'hi\n');
+
+    const depth1 = discoverSubprojects(root, 1);
+    assert.equal(depth1.error, null);
+    assert.deepEqual(
+      depth1.dirs.map((d) => path.basename(d)),
+      ['alpha', 'beta', 'gamma', 'ios-app', 'zeta'],
+    );
+
+    const depth0 = discoverSubprojects(root, 0);
+    assert.deepEqual(
+      depth0.dirs.map((d) => path.basename(d)),
+      ['beta', 'ios-app', 'zeta'],
+    );
+
+    const depth3 = discoverSubprojects(root, 3);
+    assert.ok(depth3.dirs.some((d) => path.basename(d) === 'deep'));
+  });
+});
+
+test('parseUvLock and parsePyProject record uv.lock presence and [[package]] count', () => {
+  withTempDir((root) => {
+    const noLock = parseUvLock(path.join(root, 'missing.lock'));
+    assert.deepEqual(noLock, { hasUvLock: false, uvLockPackageCount: null });
+
+    writeFile(
+      path.join(root, 'pyproject.toml'),
+      '[project]\nname = "demo"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n',
+    );
+    writeFile(
+      path.join(root, 'uv.lock'),
+      [
+        'version = 1',
+        '[[package]]',
+        'name = "a"',
+        'note = "literal [[package]] inside value"',
+        '[[package]] # inline comment',
+        'name = "b"',
+        '  [[package]]',
+        'name = "c"',
+      ].join('\n'),
+    );
+
+    const parsed = parsePyProject(root, 'pyproject.toml');
+    assert.equal(parsed.manager, 'uv');
+    assert.equal(parsed.hasUvLock, true);
+    assert.equal(parsed.uvLockPackageCount, 3);
+    assert.equal(parsed.hasLocalVenv, false);
+  });
+});
+
+test('parseRequirements detects uv export provenance headers and counts requirement lines', () => {
+  withTempDir((root) => {
+    writeFile(
+      path.join(root, 'requirements.txt'),
+      [
+        '# This file was autogenerated by uv via the following command:',
+        '#    uv export --format requirements-txt -o requirements.txt',
+        '-r base.txt',
+        'absl-py==2.5.1 \\',
+        '    --hash=sha256:aaa \\',
+        '    --hash=sha256:bbb',
+        '    # via mesop',
+        '',
+        'requests==2.32.3 \\',
+        '    ; python_version >= "3.11"',
+        '--extra-index-url https://example.invalid/simple',
+        'uvicorn==0.34.0',
+      ].join('\n'),
+    );
+    writeFile(
+      path.join(root, 'requirements-compile.txt'),
+      '\uFEFF# uv pip compile pyproject.toml -o requirements-compile.txt\nfastapi==0.115.6\n',
+    );
+    writeFile(
+      path.join(root, 'requirements-manual.txt'),
+      [
+        '# Hand-maintained requirements',
+        'google-genai>=1.0.0',
+        '# TODO: consider switching to uv export later',
+        'pydantic>=2.0.0',
+      ].join('\n'),
+    );
+
+    assert.deepEqual(parseRequirements(root, 'requirements.txt'), {
+      path: 'requirements.txt',
+      dir: '.',
+      derivedByUv: true,
+      requirementCount: 3,
+    });
+    assert.deepEqual(parseRequirements(root, 'requirements-compile.txt'), {
+      path: 'requirements-compile.txt',
+      dir: '.',
+      derivedByUv: true,
+      requirementCount: 1,
+    });
+    assert.deepEqual(parseRequirements(root, 'requirements-manual.txt'), {
+      path: 'requirements-manual.txt',
+      dir: '.',
+      derivedByUv: false,
+      requirementCount: 2,
+    });
+  });
+});
+
+test('checkPythonOutdated enriches skipped note without .venv and preserves venv pip behavior', () => {
+  withTempDir((root) => {
+    writeFile(path.join(root, 'uvproj', 'pyproject.toml'), '[project]\nname = "uvproj"\n');
+    const lockPath = path.join(root, 'uvproj', 'uv.lock');
+    const lockContent = 'version = 1\n[[package]]\nname = "a"\n[[package]]\nname = "b"\n';
+    writeFile(lockPath, lockContent);
+    writeFile(
+      path.join(root, 'uvproj', 'requirements.txt'),
+      '# autogenerated by uv\na==1.0.0\nb==2.0.0\n',
+    );
+    const pyProj = parsePyProject(root, 'uvproj/pyproject.toml');
+    const reqMeta = [parseRequirements(root, 'uvproj/requirements.txt')];
+    const skipped = checkPythonOutdated(root, pyProj, reqMeta);
+    assert.deepEqual(skipped.updates, []);
+    assert.match(skipped.skipped, /no local \.venv \(avoiding global Python scan\)/);
+    assert.match(skipped.skipped, /uv\.lock has 2 locked package\(s\)/);
+    assert.match(skipped.skipped, /derived uv export: requirements\.txt \(2 req\(s\)\)/);
+    assert.equal(fs.readFileSync(lockPath, 'utf8'), lockContent);
+
+    writeFile(path.join(root, 'plain', 'pyproject.toml'), '[project]\nname = "plain"\n');
+    const plainSkipped = checkPythonOutdated(
+      root,
+      parsePyProject(root, 'plain/pyproject.toml'),
+      [],
+    );
+    assert.equal(plainSkipped.skipped, 'no local .venv (avoiding global Python scan)');
+
+    const fakePip = path.join(root, 'withvenv', '.venv', 'bin', 'pip');
+    writeFile(path.join(root, 'withvenv', 'pyproject.toml'), '[project]\nname = "withvenv"\n');
+    writeFile(
+      fakePip,
+      '#!/bin/sh\necho \'[{"name":"demo","version":"1.0.0","latest_version":"1.2.0"}]\'\n',
+    );
+    fs.chmodSync(fakePip, 0o755);
+    const outdated = checkPythonOutdated(
+      root,
+      parsePyProject(root, 'withvenv/pyproject.toml'),
+      [],
+    );
+    assert.deepEqual(outdated.updates, [
+      { name: 'demo', current: '1.0.0', latest: '1.2.0', bump: 'minor' },
+    ]);
+  });
+});
+
+test('workflow-dir attaches labeled shared workflows, deduplicates local ones, and triggers skills', () => {
+  withTempDir((root) => {
+    const sharedWf = path.join(root, '.github', 'workflows');
+    writeFile(
+      path.join(sharedWf, 'gemini.yml'),
+      'steps:\n  - uses: google-github-actions/run-gemini-cli@abc\n',
+    );
+    const sub = path.join(root, 'experiments', 'svc');
+    writeFile(path.join(sub, 'go.mod'), 'module example.com/svc\n');
+    writeFile(
+      path.join(sub, '.github', 'workflows', 'local.yaml'),
+      'with:\n  go-version: "1.26.10"\n',
+    );
+
+    const subReport = scanTarget(sub, { maxDepth: 5, workflowDirs: [sharedWf], outdated: false });
+    assert.ok(subReport.stacks.includes('github-actions'));
+    const bySource = new Map(subReport.manifests.workflows.map((w) => [w.source, w]));
+    assert.equal(bySource.get('local')?.path, '.github/workflows/local.yaml');
+    assert.equal(bySource.get('shared')?.path, '../../.github/workflows/gemini.yml');
+    assert.equal(bySource.get('shared')?.workflowDir, sharedWf);
+
+    const nodeSkill = subReport.recommendedSkills.find((s) => s.id === 'node-security-audit');
+    const geminiSkill = subReport.recommendedSkills.find(
+      (s) => s.id === 'geminicli-github-action-review',
+    );
+    assert.match(nodeSkill?.reason ?? '', /1 local, 1 shared workflow\(s\)/);
+    assert.match(geminiSkill?.reason ?? '', /1 shared workflow\(s\)/);
+
+    // Passing the repo root's own workflow dir must not duplicate the local workflow as shared.
+    const rootReport = scanTarget(root, { maxDepth: 1, workflowDirs: [sharedWf], outdated: false });
+    assert.equal(rootReport.manifests.workflows.length, 1);
+    assert.equal(rootReport.manifests.workflows[0].source, 'local');
+  });
+});
+
+test('CLI deduplicates explicit targets against --subprojects-dir and documents flags in --help', () => {
+  const help = execFileSync(process.execPath, [SCRIPT_PATH, '--help'], { encoding: 'utf8' });
+  assert.match(help, /--subprojects-dir/);
+  assert.match(help, /--workflow-dir/);
+
+  withTempDir((root) => {
+    const wfDir = path.join(root, '.github', 'workflows');
+    writeFile(path.join(wfDir, 'ci.yml'), 'with:\n  node-version: "22.23.4"\n');
+    const subA = path.join(root, 'group1', 'app-a');
+    const subB = path.join(root, 'group2', 'app-b');
+    writeFile(path.join(subA, 'pyproject.toml'), '[project]\nname = "app-a"\n');
+    writeFile(path.join(subA, 'uv.lock'), '[[package]]\nname = "x"\n');
+    writeFile(path.join(subA, 'requirements.txt'), '# autogenerated by uv\nx==1.0.0\n');
+    writeFile(path.join(subB, 'package.json'), '{"name":"app-b"}\n');
+    writeFile(path.join(root, 'group2', 'docs-only', 'notes.md'), 'hi\n');
+
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        SCRIPT_PATH,
+        subA,
+        '--subprojects-dir',
+        path.join(root, 'group1'),
+        '--subprojects-dir',
+        path.join(root, 'group2'),
+        '--workflow-dir',
+        wfDir,
+        '--outdated',
+        '--json',
+      ],
+      { encoding: 'utf8' },
+    );
+    const report = JSON.parse(stdout);
+    assert.deepEqual(
+      report.targets.map((t) => t.name),
+      ['app-a', 'app-b'],
+    );
+    assert.deepEqual(report.targets[0].manifests.requirements, ['requirements.txt']);
+    assert.deepEqual(report.targets[0].manifests.requirementsMeta, [
+      { path: 'requirements.txt', dir: '.', derivedByUv: true, requirementCount: 1 },
+    ]);
+    assert.match(
+      report.targets[0].outdated.python[0].skipped,
+      /uv\.lock has 1 locked package\(s\); derived uv export: requirements\.txt \(1 req\(s\)\)/,
+    );
+  });
+});

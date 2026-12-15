@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "go-formal-verification",
+  "version": "1.0.0",
+  "description": "Formal verification of Go packages in Lean 4 via go2lean: preflight dependency audits, //lean: contract authoring, GoM monad proof completion with optional lean-lsp-mcp integration, and zero-sorry verification gates.",
+  "author": {
+    "name": "ghchinoy",
+    "url": "https://github.com/ghchinoy"
+  },
+  "repository": "https://github.com/ghchinoy/agent-skills",
+  "license": "Apache-2.0",
+  "keywords": [
+    "go",
+    "golang",
+    "formal-verification",
+    "lean4",
+    "go2lean",
+    "contracts",
+    "theorem-proving",
+    "concurrency"
+  ]
+}

@@ -55,18 +55,37 @@
     {
       "name": "automation-governance",
       "source": "./plugins/automation-governance",
-      "description": "Framework and tooling for evaluating workflow, skill, and process automation readiness based on the Google DeepMind Intelligent AI Delegation framework.",
+      "description": "Frameworks and tooling for evaluating AI automation readiness (Google DeepMind Intelligent AI Delegation) and auditing AI agents against W3C User Agent fiduciary duties (Protection, Honesty, Loyalty).",
       "skills": [
-        "./plugins/automation-governance/skills/automation-readiness"
+        "./plugins/automation-governance/skills/automation-readiness",
+        "./plugins/automation-governance/skills/user-agent-duties"
       ]
     },
     {
       "name": "beads-workflow",
       "source": "./plugins/beads-workflow",
-      "description": "Tools and workflows for the beads (bd) Dolt-powered issue tracking ecosystem, including diagnostics, repairs, and plan stress-testing.",
+      "description": "Tools and workflows for the beads (bd) Dolt-powered issue tracking ecosystem, including plan stress-testing, Antigravity /swarm multi-wave orchestration, and Dolt diagnostics and repairs.",
       "skills": [
         "./plugins/beads-workflow/skills/bd-dolt-troubleshooter",
-        "./plugins/beads-workflow/skills/grill-with-beads"
+        "./plugins/beads-workflow/skills/grill-with-beads",
+        "./plugins/beads-workflow/skills/swarm-with-beads"
+      ]
+    },
+    {
+      "name": "brand-identity",
+      "source": "./plugins/brand-identity",
+      "description": "Extract brand identities and DESIGN.md design systems from live websites and sources for downstream brand-consistent image generation.",
+      "skills": [
+        "./plugins/brand-identity/skills/brand-extractor",
+        "./plugins/brand-identity/skills/brand-image-generator"
+      ]
+    },
+    {
+      "name": "c2pa-inspector",
+      "source": "./plugins/c2pa-inspector",
+      "description": "Inspect and audit C2PA Content Credentials, cryptographic signatures, provenance assertions, and AI generation metadata across media assets.",
+      "skills": [
+        "./plugins/c2pa-inspector/skills/c2pa-inspect"
       ]
     },
     {
@@ -117,9 +136,36 @@
       "source": "./plugins/gcp-management",
       "description": "Google Cloud Platform and Firebase project assessment, itemized BigQuery spend analysis, quota governance, and consolidation skills.",
       "skills": [
+        "./plugins/gcp-management/skills/gcp-cloud-run-audit",
         "./plugins/gcp-management/skills/gcp-project-assessment",
         "./plugins/gcp-management/skills/gcp-project-consolidation",
         "./plugins/gcp-management/skills/gcp-quota-governance"
+      ]
+    },
+    {
+      "name": "go-formal-verification",
+      "source": "./plugins/go-formal-verification",
+      "description": "Formal verification of Go packages in Lean 4 via go2lean: preflight dependency audits, //lean: contract authoring, GoM monad proof completion with optional lean-lsp-mcp integration, and zero-sorry verification gates.",
+      "skills": [
+        "./plugins/go-formal-verification/skills/go2lean-verify"
+      ]
+    },
+    {
+      "name": "go-readability",
+      "source": "./plugins/go-readability",
+      "description": "Modern Go and Google readability standards, style guidelines, code review checklists, and testing patterns.",
+      "skills": [
+        "./plugins/go-readability/skills/go-readability"
+      ]
+    },
+    {
+      "name": "lustrous-lit",
+      "source": "./plugins/lustrous-lit",
+      "description": "Lustrous Design System (@ghchinoy/lustrous-lit) for Lit 3 and Web Components: UI composition, token and theme architecture, custom-element authoring, and automated CSP, token, and WCAG 2.1 AA review.",
+      "skills": [
+        "./plugins/lustrous-lit/skills/lustrous-component-author",
+        "./plugins/lustrous-lit/skills/lustrous-lit",
+        "./plugins/lustrous-lit/skills/lustrous-reviewer"
       ]
     },
     {
@@ -133,31 +179,75 @@
       ]
     },
     {
+      "name": "macos-performance",
+      "source": "./plugins/macos-performance",
+      "description": "macOS and SwiftUI application performance assessment: launch-time (\"quick bounce\") first-frame readiness, main-actor I/O, Swift strict concurrency adoption, view-model/business-logic separation, and steady-state render budget.",
+      "skills": [
+        "./plugins/macos-performance/skills/quick-bounce-assessor"
+      ]
+    },
+    {
       "name": "mcp-security",
       "source": "./plugins/mcp-security",
-      "description": "Model Context Protocol (MCP) security auditing for RCE, STDIO injection, and supply chain vulnerabilities.",
+      "description": "Security auditing for MCP servers (RCE, STDIO injection, supply chain) and for GitHub Actions workflows that run Gemini CLI (untrusted-input routing, tool allowlists, credential exposure).",
       "skills": [
+        "./plugins/mcp-security/skills/geminicli-github-action-review",
         "./plugins/mcp-security/skills/mcp-auditor"
       ]
     },
     {
       "name": "okf-authoring",
       "source": "./plugins/okf-authoring",
-      "description": "Tool-agnostic authoring and validation for conformant Open Knowledge Format (OKF) v0.2 knowledge bundles, including the v0.2 provenance, trust, and lifecycle vocabulary.",
+      "description": "OKF v0.2-to-v0.3 migration readiness assessment (okf-migrate) for Open Knowledge Format bundles and tooling, plus deprecated v0.2 okf-author and okf-validate skills (prefer upstream okf-generate and okf-consume for v0.3).",
       "skills": [
         "./plugins/okf-authoring/skills/okf-author",
+        "./plugins/okf-authoring/skills/okf-migrate",
         "./plugins/okf-authoring/skills/okf-validate"
+      ]
+    },
+    {
+      "name": "oscal-compliance",
+      "source": "./plugins/oscal-compliance",
+      "description": "OSCAL compliance-as-code analysis and review suite: assess applications and IaC repositories for NIST OSCAL applicability, map implemented/inherited/customer controls to NIST SP 800-53 and AI RMF, review existing OSCAL documents against spec and usnistgov/oscal-content patterns, and run oscal-cli, compliance-trestle, go-oscal, and lula linters.",
+      "skills": [
+        "./plugins/oscal-compliance/skills/oscal-assess",
+        "./plugins/oscal-compliance/skills/oscal-review"
+      ]
+    },
+    {
+      "name": "python-readability",
+      "source": "./plugins/python-readability",
+      "description": "Modern Python and Google readability standards, style guidelines, code review checklists, and linter automation.",
+      "skills": [
+        "./plugins/python-readability/skills/python-readability"
       ]
     },
     {
       "name": "repo-authoring",
       "source": "./plugins/repo-authoring",
-      "description": "Repository management skills for technical writing, README generation, changelog curation, and commit recaps.",
+      "description": "Repository management skills for technical writing, arXiv/Syntaxis academic preprints, editorial report artifacts, README generation, changelog curation, and commit recaps.",
       "skills": [
+        "./plugins/repo-authoring/skills/arxiv-preprint-authoring",
         "./plugins/repo-authoring/skills/changelog-manager",
+        "./plugins/repo-authoring/skills/editorial-report-artifact",
+        "./plugins/repo-authoring/skills/go-security-audit",
+        "./plugins/repo-authoring/skills/headless-fork-pr",
         "./plugins/repo-authoring/skills/make-readme",
+        "./plugins/repo-authoring/skills/node-security-audit",
+        "./plugins/repo-authoring/skills/oss-contribution-audit",
+        "./plugins/repo-authoring/skills/repo-health-audit",
         "./plugins/repo-authoring/skills/repository-change-recap",
         "./plugins/repo-authoring/skills/technical-post-editorial"
+      ]
+    },
+    {
+      "name": "scion-platform",
+      "source": "./plugins/scion-platform",
+      "description": "Scion platform administration, Hub bootstrap and GCE reconciliation, authorization and broker quota diagnostics, zero-downtime agent token re-minting, fleet model assessment, live model patching, and server lifecycle operations.",
+      "skills": [
+        "./plugins/scion-platform/skills/scion-agent-models",
+        "./plugins/scion-platform/skills/scion-hub-admin",
+        "./plugins/scion-platform/skills/scion-hub-setup"
       ]
     },
     {
@@ -176,7 +266,8 @@
     {
       "name": "spec-gate",
       "source": "./plugins/spec-gate",
-      "description": "Pre-edit hook that makes a coding agent declare a task tier, and write a spec with Verify: criteria for medium or large work, before its first file edit. Claude Code, OpenCode/CloudCode, and Antigravity/Jetski (advisory)."
+      "description": "Pre-edit hook that makes a coding agent declare a task tier (.agent/tier), and write a spec with Verify: criteria for medium or large work, before its first file edit. Adapters for Claude Code, OpenCode/CloudCode, and Antigravity/Jetski (advisory).",
+      "skills": []
     },
     {
       "name": "strata-graph",
