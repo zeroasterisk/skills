@@ -47,6 +47,9 @@ Usage:
   ./sync.py --list-tiers                          # inspect tiers, counts & agent routing
   ./sync.py --overlaps                            # read-only cross-tier overlap & drift report
   ./sync.py --overlaps --json                     # machine-readable overlap & drift report
+  ./sync.py --doctor                              # read-only health, budget, expiry & safety audit
+  ./sync.py --doctor --json                       # machine-readable doctor report
+  ./sync.py --doctor --probe-mcp [ID ...]         # also probe approved stdio MCP servers (timeout-bounded)
   ./sync.py --dry-run                             # preview all actions without changes
   ./sync.py --agents claude                       # one-shot sync for an opt-in agent
   ./sync.py --agents claude --tiers zeroasterisk,opm
@@ -62,9 +65,12 @@ import fnmatch
 import json
 import os
 import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -211,25 +217,32 @@ def parse_frontmatter(skill_md: Path) -> dict[str, str]:
 
 
 def extract_skill_metadata(skill_md: Path) -> dict[str, object]:
-    """Read version, mtime, size, description length, and disable flag from SKILL.md."""
+    """Read version, review_after, mtime, size, description length, and disable flag from SKILL.md."""
     fm = parse_frontmatter(skill_md)
     version = fm.get("version", "")
+    meta_fields: dict[str, str] = {}
+    try:
+        text = skill_md.read_text(encoding="utf-8", errors="replace")
+        if text.startswith("\ufeff"):
+            text = text[1:]
+        m = re.match(r"\A---\n(.*?)\n---", text, re.DOTALL)
+        if m:
+            in_meta = False
+            for line in m.group(1).splitlines():
+                if not line.startswith((" ", "\t")):
+                    if not line.strip():
+                        continue
+                    in_meta = bool(re.match(r"^metadata:\s*$", line))
+                    continue
+                if in_meta:
+                    kv = re.match(r"^[ \t]+([A-Za-z_][\w-]*):\s*(.*)$", line)
+                    if kv:
+                        meta_fields[kv.group(1)] = kv.group(2).strip().strip("'\"")
+    except OSError:
+        pass
     if not version:
-        try:
-            text = skill_md.read_text(encoding="utf-8", errors="replace")
-            if text.startswith("\ufeff"):
-                text = text[1:]
-            m = re.match(r"\A---\n(.*?)\n---", text, re.DOTALL)
-            if m:
-                vm = re.search(
-                    r"^metadata:\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*['\"]?([^'\"\n]+)['\"]?",
-                    m.group(1),
-                    re.MULTILINE,
-                )
-                if vm:
-                    version = vm.group(1).strip()
-        except OSError:
-            pass
+        version = meta_fields.get("version", "")
+    review_after = meta_fields.get("review_after", "")
     try:
         st = skill_md.stat()
         mtime = datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime(
@@ -244,6 +257,7 @@ def extract_skill_metadata(skill_md: Path) -> dict[str, object]:
     return {
         "name": fm.get("name") or skill_md.parent.name,
         "version": version,
+        "review_after": review_after,
         "mtime": mtime,
         "size_bytes": size_bytes,
         "desc_chars": len(desc),
@@ -299,6 +313,20 @@ def load_registry() -> dict:
         overlaps_over = registry.setdefault("overlaps", {})
         for ov_name, ov_cfg in overlay["overlaps"].items():
             overlaps_over[ov_name] = overlaps_over.get(ov_name, {}) | ov_cfg
+
+    if "doctor" in overlay and isinstance(overlay["doctor"], dict):
+        doc = registry.setdefault("doctor", {})
+        for k, v in overlay["doctor"].items():
+            if isinstance(doc.get(k), dict) and isinstance(v, dict):
+                merged_sub = dict(doc[k])
+                for sk, sv in v.items():
+                    if isinstance(merged_sub.get(sk), dict) and isinstance(sv, dict):
+                        merged_sub[sk] = merged_sub[sk] | sv
+                    else:
+                        merged_sub[sk] = sv
+                doc[k] = merged_sub
+            else:
+                doc[k] = v
 
     return registry
 
@@ -1030,8 +1058,11 @@ def _scan_agent_live_skills(agent_cfg: dict) -> dict[str, dict]:
                         for pref, root in path_prefixes.items():
                             if raw_rel == pref or raw_rel.startswith(pref + "/"):
                                 rest = raw_rel[len(pref) :].lstrip("/")
-                                resolved = Path(root) / rest if rest else Path(root)
-                                if (resolved / "SKILL.md").is_file():
+                                root_abs = Path(os.path.abspath(root))
+                                resolved = (
+                                    Path(os.path.abspath(str(root_abs / rest))) if rest else root_abs
+                                )
+                                if resolved.is_relative_to(root_abs) and (resolved / "SKILL.md").is_file():
                                     transitive_candidates.append((resolved, plugin.name))
                                 break
 
@@ -1337,6 +1368,7 @@ def collect_overlap_report(
             "active_config_skills": len(act_cfg),
             "active_config_approx_tokens": round(sum(e["desc_chars"] for e in act_cfg) / 4),
             "active_transitive_skills": len(act_tr),
+            "active_transitive_approx_tokens": round(sum(e["desc_chars"] for e in act_tr) / 4),
             "excluded_skills": len(excl),
             "disabled_skills": len(dis),
             "archived_skills": len(arch),
@@ -1427,6 +1459,1043 @@ def print_overlap_report(report: dict, as_json: bool = False) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Read-only --doctor health, budget, expiry & safety checks
+# ---------------------------------------------------------------------------
+
+_IDENT_SEG_RE = re.compile(r"^[A-Za-z0-9._:+@-]+$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_GLOB_BAD_RE = re.compile(r"[\x00-\x1f\x7f'\"`$;|&<>()\\\s]")
+_MCP_MANIFEST_CANDIDATES = ("mcp_config.json", "mcp.json", ".mcp.json")
+
+
+def validate_identifier(
+    value: object,
+    *,
+    allow_slash: bool = False,
+    allow_glob: bool = False,
+) -> str | None:
+    """Return an error reason if value contains traversal, separators, or shell metacharacters."""
+    if not isinstance(value, str) or not value:
+        return "must be a non-empty string"
+    if "\\" in value:
+        return "contains backslash"
+    if value.startswith("/"):
+        return "must not start with '/'"
+    if allow_glob:
+        if _GLOB_BAD_RE.search(value):
+            return "contains whitespace or disallowed shell characters"
+        if any(s in (".", "..") for s in value.split("/")):
+            return "contains '.' or '..' path segment"
+        return None
+    if allow_slash:
+        segs = value.split("/")
+        if any(s == "" for s in segs):
+            return "contains empty path segment"
+        for seg in segs:
+            if seg in (".", ".."):
+                return "contains '.' or '..' path segment"
+            if not _IDENT_SEG_RE.match(seg):
+                return f"segment {seg!r} contains disallowed characters"
+        return None
+    if value in (".", ".."):
+        return "must not be '.' or '..'"
+    if "/" in value:
+        return "must not contain '/'"
+    if not _IDENT_SEG_RE.match(value):
+        return "contains disallowed characters"
+    return None
+
+
+def _parse_iso_date(raw: object) -> datetime.date | None:
+    if isinstance(raw, datetime.date) and not isinstance(raw, datetime.datetime):
+        return raw
+    if isinstance(raw, str) and _ISO_DATE_RE.match(raw.strip()):
+        try:
+            return datetime.date.fromisoformat(raw.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _expand_plugin_vars(text: str, plugin_dir: Path | None) -> str:
+    if plugin_dir is None:
+        return text
+    root = str(plugin_dir)
+    return text.replace("${PLUGIN_ROOT}", root).replace("${CLAUDE_PLUGIN_ROOT}", root)
+
+
+def _resolve_stdio_command(command: str, plugin_dir: Path | None) -> tuple[str | None, str]:
+    """Expand plugin vars and locate an executable command without invoking a shell."""
+    expanded = os.path.expanduser(_expand_plugin_vars(command, plugin_dir))
+    if not expanded or "\x00" in expanded:
+        return None, expanded
+    if "/" in expanded:
+        base = plugin_dir if plugin_dir is not None else Path.cwd()
+        candidate = (
+            Path(expanded)
+            if Path(expanded).is_absolute()
+            else Path(os.path.abspath(str(base / expanded)))
+        )
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate), expanded
+        return None, str(candidate)
+    return shutil.which(expanded), expanded
+
+
+def _read_line_until(fd: int, buf: bytearray, deadline: float) -> bytes | None:
+    """Read one newline-terminated chunk from fd before deadline; None on timeout, b'' on EOF."""
+    while True:
+        nl = buf.find(b"\n")
+        if nl != -1:
+            line = bytes(buf[: nl + 1])
+            del buf[: nl + 1]
+            return line
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        ready, _, _ = select.select([fd], [], [], remaining)
+        if not ready:
+            return None
+        chunk = os.read(fd, 4096)
+        if not chunk:
+            if buf:
+                line = bytes(buf)
+                buf.clear()
+                return line
+            return b""
+        buf.extend(chunk)
+
+
+def _drain_nonblocking(fd: int, limit: int = 512) -> str:
+    chunks: list[bytes] = []
+    total = 0
+    try:
+        while total < limit:
+            ready, _, _ = select.select([fd], [], [], 0.0)
+            if not ready:
+                break
+            chunk = os.read(fd, limit - total)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    except OSError:
+        pass
+    return b"".join(chunks).decode("utf-8", errors="replace").strip()
+
+
+def _sanitize_preview(text: str, limit: int = 120) -> str:
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip()
+    return cleaned if len(cleaned) <= limit else cleaned[: limit - 3] + "..."
+
+
+def _terminate_proc_group(proc: subprocess.Popen[bytes]) -> None:
+    if proc.poll() is not None:
+        return
+    use_pg = hasattr(os, "killpg")
+    for sig, wait_s in ((signal.SIGTERM, 0.2), (signal.SIGKILL, 1.0)):
+        if proc.poll() is not None:
+            break
+        try:
+            if use_pg:
+                os.killpg(proc.pid, sig)
+            elif sig == signal.SIGTERM:
+                proc.terminate()
+            else:
+                proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=wait_s)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _probe_mcp_stdio(
+    resolved_cmd: str,
+    args: list[str],
+    extra_env: dict[str, object],
+    plugin_dir: Path | None,
+    timeout: float,
+) -> dict[str, object]:
+    """Spawn an approved stdio MCP server and verify NDJSON JSON-RPC initialize framing."""
+    env = dict(os.environ)
+    for k, v in extra_env.items():
+        if isinstance(k, str) and isinstance(v, str):
+            env[k] = _expand_plugin_vars(v, plugin_dir)
+    argv = [resolved_cmd, *[_expand_plugin_vars(str(a), plugin_dir) for a in args]]
+    cwd = str(plugin_dir) if plugin_dir is not None else None
+
+    t0 = time.monotonic()
+    deadline = t0 + max(0.05, timeout)
+    try:
+        if hasattr(os, "killpg"):
+            proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=cwd,
+                env=env,
+                start_new_session=True,
+            )
+        else:
+            proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=cwd,
+                env=env,
+            )
+    except OSError as exc:
+        return {"probe": "fail_exit", "error": f"failed to spawn: {exc}"}
+
+    assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+    out_fd = proc.stdout.fileno()
+    err_fd = proc.stderr.fileno()
+    buf = bytearray()
+    result: dict[str, object] = {"probe": "fail_timeout", "error": f"timed out after {timeout:.1f}s"}
+    try:
+        init_req = json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "skills-sync-doctor", "version": "1.0"},
+            },
+        }, separators=(",", ":")) + "\n"
+        try:
+            proc.stdin.write(init_req.encode("utf-8"))
+            proc.stdin.flush()
+        except OSError:
+            pass
+
+        init_ok = False
+        for _ in range(25):
+            raw = _read_line_until(out_fd, buf, deadline)
+            if raw is None:
+                result = {
+                    "probe": "fail_timeout",
+                    "error": f"timed out after {timeout:.1f}s waiting for initialize",
+                }
+                break
+            if raw == b"":
+                rc = proc.poll()
+                err_tail = _sanitize_preview(_drain_nonblocking(err_fd), 160)
+                detail = f" (stderr: {err_tail})" if err_tail else ""
+                result = {
+                    "probe": "fail_exit",
+                    "error": f"exited before initialize response (rc={rc}){detail}",
+                }
+                break
+            text = raw.decode("utf-8", errors="replace").strip()
+            if not text:
+                continue
+            try:
+                msg = json.loads(text)
+            except ValueError:
+                result = {
+                    "probe": "fail_framing",
+                    "error": f"non-JSON stdout before JSON-RPC response: {_sanitize_preview(text)!r}",
+                }
+                break
+            if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
+                result = {
+                    "probe": "fail_framing",
+                    "error": f"non-JSON-RPC stdout object: {_sanitize_preview(text)!r}",
+                }
+                break
+            if msg.get("id") != 1:
+                continue
+            if "error" in msg:
+                err_obj = msg["error"]
+                err_msg = err_obj.get("message", str(err_obj)) if isinstance(err_obj, dict) else str(err_obj)
+                result = {"probe": "fail_rpc", "error": f"initialize error: {_sanitize_preview(str(err_msg))}"}
+                break
+            init_ok = True
+            result = {"probe": "ok", "elapsed_ms": round((time.monotonic() - t0) * 1000)}
+            break
+
+        if init_ok and (deadline - time.monotonic()) > 0.1:
+            payload = (
+                '{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
+                '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n'
+            )
+            try:
+                proc.stdin.write(payload.encode("utf-8"))
+                proc.stdin.flush()
+                for _ in range(25):
+                    raw = _read_line_until(out_fd, buf, deadline)
+                    if not raw:
+                        break
+                    text = raw.decode("utf-8", errors="replace").strip()
+                    if not text:
+                        continue
+                    try:
+                        msg = json.loads(text)
+                    except ValueError:
+                        break
+                    if isinstance(msg, dict) and msg.get("id") == 2:
+                        res_obj = msg.get("result")
+                        tools = res_obj.get("tools") if isinstance(res_obj, dict) else None
+                        if isinstance(tools, list):
+                            result["live_tool_count"] = len(tools)
+                            result["live_schema_bytes"] = len(json.dumps(tools, separators=(",", ":")))
+                        break
+            except OSError:
+                pass
+    finally:
+        _terminate_proc_group(proc)
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+    return result
+
+
+def _read_char_len(path: Path) -> int:
+    try:
+        return len(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return 0
+
+
+def _read_json_file(path: Path) -> tuple[object | None, str | None]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), None
+    except (OSError, ValueError) as exc:
+        return None, str(exc)
+
+
+def _display_path(path: Path) -> str:
+    s = str(path)
+    home = str(Path.home())
+    return "~/" + s[len(home) + 1 :] if s.startswith(home + "/") else s
+
+
+def _collect_agent_rules(
+    agent_cfg: dict,
+    plugins_dir: Path | None,
+    disabled_plugins: set[str],
+    path_prefixes: dict[str, str],
+    active_skill_dirs: list[Path],
+) -> tuple[list[dict], list[dict]]:
+    """Collect always-on rule files and scoped GEMINI.md files with character counts."""
+    rules: list[dict] = []
+    scoped: list[dict] = []
+    seen_rules: set[str] = set()
+    seen_scoped: set[str] = set()
+
+    def add_rule(path: Path, source: str, bucket: list[dict], seen: set[str]) -> None:
+        if not path.is_file():
+            return
+        rk = _real_path_key(path)
+        if rk in seen:
+            return
+        seen.add(rk)
+        chars = _read_char_len(path)
+        if chars == 0:
+            return
+        bucket.append({
+            "source": source,
+            "path": _display_path(path),
+            "chars": chars,
+            "approx_tokens": round(chars / 4),
+        })
+
+    candidate_paths: list[tuple[Path, str]] = []
+    if plugins_dir is not None:
+        parent = plugins_dir.parent
+        candidate_paths.append((parent / "rules", "agent:rules"))
+        candidate_paths.append((parent / "GEMINI.md", "agent:GEMINI.md"))
+    for raw in agent_cfg.get("rules_paths", []) or []:
+        if isinstance(raw, str) and raw:
+            p = Path(raw).expanduser()
+            candidate_paths.append((p, f"config:{p.name}"))
+
+    for p, label in candidate_paths:
+        if p.is_file():
+            add_rule(p, label, rules, seen_rules)
+        elif p.is_dir():
+            for md in sorted(p.glob("*.md")):
+                add_rule(md, f"{label}/{md.name}", rules, seen_rules)
+
+    if plugins_dir is not None and plugins_dir.is_dir():
+        for plugin in sorted(plugins_dir.iterdir()):
+            if not plugin.is_dir():
+                continue
+            if plugin.name in disabled_plugins or _plugin_manifest_disabled(plugin):
+                continue
+            prules = plugin / "rules"
+            if prules.is_dir():
+                for md in sorted(prules.glob("*.md")):
+                    add_rule(md, f"plugin:{plugin.name}/rules/{md.name}", rules, seen_rules)
+            rjson = plugin / "rules.json"
+            if path_prefixes and rjson.is_file():
+                data, err = _read_json_file(rjson)
+                if not err and isinstance(data, dict):
+                    for item in data.get("entries", []) or []:
+                        raw_rel = item.get("path", "") if isinstance(item, dict) else ""
+                        if not raw_rel:
+                            continue
+                        for pref, root in path_prefixes.items():
+                            if raw_rel == pref or raw_rel.startswith(pref + "/"):
+                                rest = raw_rel[len(pref) :].lstrip("/")
+                                root_abs = Path(os.path.abspath(root))
+                                resolved = (
+                                    Path(os.path.abspath(str(root_abs / rest))) if rest else root_abs
+                                )
+                                if resolved.is_relative_to(root_abs):
+                                    if resolved.is_file():
+                                        add_rule(resolved, f"rules.json:{plugin.name}/{resolved.name}", rules, seen_rules)
+                                    elif resolved.is_dir():
+                                        for md in sorted(resolved.glob("*.md")):
+                                            add_rule(md, f"rules.json:{plugin.name}/{md.name}", rules, seen_rules)
+                                break
+            add_rule(plugin / "GEMINI.md", f"plugin:{plugin.name}/GEMINI.md", scoped, seen_scoped)
+
+    for sdir in active_skill_dirs:
+        add_rule(sdir / "GEMINI.md", f"skill:{sdir.name}/GEMINI.md", scoped, seen_scoped)
+
+    rules.sort(key=lambda r: (-r["chars"], r["source"]))
+    scoped.sort(key=lambda r: (-r["chars"], r["source"]))
+    return rules, scoped
+
+
+def collect_doctor_report(
+    registry: dict,
+    skills: list[dict],
+    agents_cfg: dict[str, dict],
+    *,
+    selected_agents: list[str] | None = None,
+    inactive_keys: set[str] | None = None,
+    probe_mcp: list[str] | None = None,
+    mcp_timeout: float = 5.0,
+    today: datetime.date | None = None,
+) -> dict:
+    """Build a read-only doctor report covering safety, expiry, MCP manifests/probes, and tokens."""
+    today_date = today or datetime.date.today()
+    doctor_cfg = registry.get("doctor") if isinstance(registry.get("doctor"), dict) else {}
+    overrides = registry.get("skill") if isinstance(registry.get("skill"), dict) else {}
+    overlaps_cfg = registry.get("overlaps") if isinstance(registry.get("overlaps"), dict) else {}
+    sources = registry.get("source") if isinstance(registry.get("source"), list) else []
+    approved_mcp = {
+        str(x) for x in doctor_cfg.get("approved_mcp_servers", []) if isinstance(x, str)
+    }
+    requested_mcp = set(probe_mcp) if probe_mcp else set()
+    matched_requested_mcp: set[str] = set()
+
+    findings: list[dict[str, str]] = []
+
+    def add_finding(severity: str, check: str, target: str, message: str) -> None:
+        findings.append({
+            "severity": severity,
+            "check": check,
+            "target": target,
+            "message": message,
+        })
+
+    def check_id(val: object, target: str, *, allow_slash: bool = False, allow_glob: bool = False) -> None:
+        reason = validate_identifier(val, allow_slash=allow_slash, allow_glob=allow_glob)
+        if reason:
+            add_finding("error", "path_safety", target, f"unsafe identifier {val!r}: {reason}")
+
+    # 1. Identifier & path-safety checks across config, sources, skills, and manifests.
+    for src in sources:
+        if not isinstance(src, dict):
+            continue
+        sname = src.get("name", "")
+        check_id(sname, f"source:{sname}", allow_slash=True)
+        for field in ("include", "exclude"):
+            for pat in src.get(field, []) or []:
+                check_id(pat, f"source:{sname}.{field}", allow_glob=True)
+
+    for key in overrides:
+        check_id(key, f"skill:{key}")
+    for key, pol in overlaps_cfg.items():
+        check_id(key, f"overlaps:{key}")
+        if isinstance(pol, dict):
+            for mem in pol.get("members", []) or []:
+                check_id(mem, f"overlaps:{key}.members")
+
+    plugins_repo_root = REGISTRY_DIR / "plugins"
+    if plugins_repo_root.is_dir():
+        for entry in sorted(plugins_repo_root.iterdir()):
+            if entry.is_dir() or entry.is_symlink():
+                check_id(entry.name, f"repo:plugins/{entry.name}")
+
+    for s in skills:
+        check_id(s["dir_name"], f"skill_dir:{s['source']['name']}/{s['rel']}")
+        check_id(s["name"], f"skill_name:{s['source']['name']}/{s['rel']}")
+
+    # 2. review_after expiry checks (from [skill.<name>], [[source]], and SKILL.md metadata).
+    review_rows: list[dict[str, object]] = []
+    seen_reviews: set[tuple[str, str]] = set()
+
+    def record_review(kind: str, name: str, source_label: str, raw_date: object, note: str = "") -> None:
+        rk = (kind, _normalize_skill_name(name))
+        if rk in seen_reviews:
+            return
+        seen_reviews.add(rk)
+        parsed = _parse_iso_date(raw_date)
+        if parsed is None:
+            review_rows.append({
+                "kind": kind,
+                "name": name,
+                "source": source_label,
+                "review_after": str(raw_date),
+                "days_remaining": None,
+                "status": "invalid",
+                "note": note,
+            })
+            add_finding(
+                "error",
+                "review_after",
+                f"{kind}:{name}",
+                f"invalid review_after date {raw_date!r} (expected YYYY-MM-DD)",
+            )
+            return
+        delta = (parsed - today_date).days
+        suffix = f" ({note})" if note else ""
+        if delta < 0:
+            status = "expired"
+            add_finding(
+                "warn",
+                "review_after",
+                f"{kind}:{name}",
+                f"review_after {parsed.isoformat()} expired {-delta} day(s) ago{suffix}",
+            )
+        elif delta == 0:
+            status = "due_today"
+            add_finding(
+                "warn",
+                "review_after",
+                f"{kind}:{name}",
+                f"review_after {parsed.isoformat()} is due today{suffix}",
+            )
+        else:
+            status = "ok"
+        review_rows.append({
+            "kind": kind,
+            "name": name,
+            "source": source_label,
+            "review_after": parsed.isoformat(),
+            "days_remaining": delta,
+            "status": status,
+            "note": note,
+        })
+
+    for sk_name, sk_cfg in sorted(overrides.items()):
+        if isinstance(sk_cfg, dict) and "review_after" in sk_cfg:
+            record_review(
+                "skill",
+                sk_name,
+                f"config:[skill.{sk_name}]",
+                sk_cfg["review_after"],
+                str(sk_cfg.get("note", "")),
+            )
+
+    for src in sources:
+        if isinstance(src, dict) and "review_after" in src:
+            sname = str(src.get("name", ""))
+            record_review("source", sname, f"source:{sname}", src["review_after"], str(src.get("note", "")))
+
+    for s in skills:
+        meta = extract_skill_metadata(s["path"] / "SKILL.md")
+        raw_ra = meta.get("review_after", "")
+        if raw_ra:
+            record_review("skill", str(s["name"]), f"SKILL.md:{s['source']['name']}/{s['rel']}", raw_ra)
+
+    review_rows.sort(key=lambda r: (str(r["review_after"]), str(r["name"])))
+
+    # 3. Per-agent overlap reuse, MCP manifests/probes, rules, and token budgets.
+    agent_names = (
+        list(selected_agents)
+        if selected_agents
+        else [name for name, cfg in agents_cfg.items() if cfg.get("enabled", False)]
+    )
+    eval_agents = {
+        k: (dict(v, enabled=True) if k in agent_names else v)
+        for k, v in agents_cfg.items()
+    }
+    overlap_report = collect_overlap_report(
+        skills,
+        eval_agents,
+        overlaps_cfg=overlaps_cfg,
+        inactive_keys=inactive_keys,
+    )
+    overlap_agents = overlap_report["summary"]["agents"]
+
+    agents_out: dict[str, dict] = {}
+    total_probed = 0
+    total_refused = 0
+
+    for agent_name in agent_names:
+        cfg = agents_cfg[agent_name]
+        for field in ("exclude_skills", "exclude_plugins", "disabled_plugins"):
+            for item in cfg.get(field, []) or []:
+                check_id(item, f"agents.{agent_name}.{field}")
+
+        kind = str(cfg.get("kind", "symlink-dir"))
+        skills_dir_raw = str(cfg.get("skills_dir", ""))
+        plugins_dir_raw = str(cfg.get("plugins_dir", ""))
+        skills_dir = Path(skills_dir_raw).expanduser() if skills_dir_raw else None
+        plugins_dir = Path(plugins_dir_raw).expanduser() if plugins_dir_raw else None
+        disabled_plugins = {str(x) for x in cfg.get("disabled_plugins", []) or []}
+        path_prefixes = {
+            str(k).rstrip("/"): str(norm_path(v))
+            for k, v in (cfg.get("path_prefixes") or {}).items()
+        }
+
+        if skills_dir is not None and skills_dir.is_dir():
+            for child in sorted(skills_dir.iterdir()):
+                if child.is_dir() or child.is_symlink():
+                    check_id(child.name, f"{agent_name}:skills/{child.name}")
+                    sm = child / "SKILL.md"
+                    if sm.is_file():
+                        fm_name = parse_frontmatter(sm).get("name")
+                        if fm_name:
+                            check_id(fm_name, f"{agent_name}:skills/{child.name}:name")
+
+        expected_mcp = str(cfg.get("mcp_expected_file") or ("mcp_config.json" if kind == "jetski" else "mcp.json"))
+        alt_mcp_files = [f for f in _MCP_MANIFEST_CANDIDATES if f != expected_mcp]
+
+        mcp_manifests: list[dict[str, object]] = []
+        raw_server_specs: list[tuple[str, Path | None, str, dict, str]] = []
+        seen_server_keys: set[tuple[str, str]] = set()
+
+        def ingest_mcp_data(scope: str, plugin_dir: Path | None, data: object, manifest_path: Path) -> None:
+            if not isinstance(data, dict):
+                add_finding("error", "mcp_manifest", f"{agent_name}:{scope}", f"{manifest_path.name} root must be a JSON object")
+                return
+            servers = data.get("mcpServers")
+            if servers is None:
+                return
+            if not isinstance(servers, dict):
+                add_finding("error", "mcp_manifest", f"{agent_name}:{scope}", f"{manifest_path.name} mcpServers must be an object")
+                return
+            for srv_name, srv_cfg in sorted(servers.items()):
+                check_id(srv_name, f"{agent_name}:mcp:{scope}:{srv_name}")
+                if not isinstance(srv_cfg, dict):
+                    add_finding("error", "mcp_manifest", f"{agent_name}:{scope}:{srv_name}", "server entry must be an object")
+                    continue
+                if (scope, srv_name) in seen_server_keys:
+                    continue
+                seen_server_keys.add((scope, srv_name))
+                raw_server_specs.append((scope, plugin_dir, srv_name, srv_cfg, _display_path(manifest_path)))
+
+        if plugins_dir is not None and plugins_dir.is_dir():
+            for plugin in sorted(plugins_dir.iterdir()):
+                if not (plugin.is_dir() or plugin.is_symlink()):
+                    continue
+                check_id(plugin.name, f"{agent_name}:plugins/{plugin.name}")
+                if not plugin.is_dir():
+                    continue
+                is_dis = plugin.name in disabled_plugins or _plugin_manifest_disabled(plugin)
+                pskills = plugin / "skills"
+                if pskills.is_dir():
+                    for child in sorted(pskills.iterdir()):
+                        if child.is_dir() or child.is_symlink():
+                            check_id(child.name, f"{agent_name}:plugins/{plugin.name}/skills/{child.name}")
+                            sm = child / "SKILL.md"
+                            if sm.is_file():
+                                fm_name = parse_frontmatter(sm).get("name")
+                                if fm_name:
+                                    check_id(fm_name, f"{agent_name}:plugins/{plugin.name}/skills/{child.name}:name")
+                if is_dis:
+                    continue
+
+                for manifest_name in ("skills.json", "rules.json"):
+                    mfile = plugin / manifest_name
+                    if not mfile.is_file():
+                        continue
+                    mdata, merr = _read_json_file(mfile)
+                    if merr or not isinstance(mdata, dict):
+                        continue
+                    for item in mdata.get("entries", []) or []:
+                        raw_rel = item.get("path", "") if isinstance(item, dict) else ""
+                        if raw_rel:
+                            check_id(raw_rel, f"{agent_name}:plugins/{plugin.name}/{manifest_name}", allow_slash=True)
+
+                exp_path = plugin / expected_mcp
+                exp_lexists = os.path.lexists(exp_path)
+                exp_data: object | None = None
+                exp_valid = False
+                if exp_lexists and not exp_path.is_file():
+                    add_finding("error", "mcp_manifest", f"{agent_name}:{plugin.name}", f"broken MCP manifest symlink: {expected_mcp}")
+                    mcp_manifests.append({"plugin": plugin.name, "file": expected_mcp, "status": "broken_symlink"})
+                elif exp_lexists:
+                    exp_data, exp_err = _read_json_file(exp_path)
+                    if exp_err:
+                        add_finding("error", "mcp_manifest", f"{agent_name}:{plugin.name}", f"invalid JSON in {expected_mcp}: {exp_err}")
+                        mcp_manifests.append({"plugin": plugin.name, "file": expected_mcp, "status": "invalid_json"})
+                    else:
+                        exp_valid = True
+                        mcp_manifests.append({"plugin": plugin.name, "file": expected_mcp, "status": "ok"})
+                        ingest_mcp_data(plugin.name, plugin, exp_data, exp_path)
+
+                for alt_name in alt_mcp_files:
+                    alt_path = plugin / alt_name
+                    if not os.path.lexists(alt_path):
+                        continue
+                    if not alt_path.is_file():
+                        add_finding("error", "mcp_manifest", f"{agent_name}:{plugin.name}", f"broken MCP manifest symlink: {alt_name}")
+                        mcp_manifests.append({"plugin": plugin.name, "file": alt_name, "status": "broken_symlink"})
+                        continue
+                    alt_data, alt_err = _read_json_file(alt_path)
+                    if alt_err:
+                        add_finding("error", "mcp_manifest", f"{agent_name}:{plugin.name}", f"invalid JSON in {alt_name}: {alt_err}")
+                        mcp_manifests.append({"plugin": plugin.name, "file": alt_name, "status": "invalid_json"})
+                        continue
+                    if not exp_lexists:
+                        add_finding(
+                            "warn",
+                            "mcp_manifest",
+                            f"{agent_name}:{plugin.name}",
+                            f"MCP manifest mismatch: has {alt_name}, expected {expected_mcp} for {agent_name}",
+                        )
+                        mcp_manifests.append({"plugin": plugin.name, "file": alt_name, "status": "mismatch"})
+                    elif exp_valid and os.path.realpath(alt_path) != os.path.realpath(exp_path) and alt_data != exp_data:
+                        add_finding(
+                            "warn",
+                            "mcp_manifest",
+                            f"{agent_name}:{plugin.name}",
+                            f"MCP manifest drift: {alt_name} and {expected_mcp} differ",
+                        )
+                        mcp_manifests.append({"plugin": plugin.name, "file": alt_name, "status": "drift"})
+
+        global_mcp_raw = str(cfg.get("mcp_config", ""))
+        global_mcp_path: Path | None = None
+        if global_mcp_raw:
+            global_mcp_path = Path(global_mcp_raw).expanduser()
+        elif kind == "jetski" and plugins_dir is not None:
+            cand = plugins_dir.parent / expected_mcp
+            if os.path.lexists(cand):
+                global_mcp_path = cand
+        if global_mcp_path is not None and os.path.lexists(global_mcp_path):
+            if not global_mcp_path.is_file():
+                add_finding("error", "mcp_manifest", f"{agent_name}:global", f"broken MCP manifest symlink: {_display_path(global_mcp_path)}")
+            else:
+                gdata, gerr = _read_json_file(global_mcp_path)
+                if gerr:
+                    add_finding("error", "mcp_manifest", f"{agent_name}:global", f"invalid JSON in {_display_path(global_mcp_path)}: {gerr}")
+                else:
+                    ingest_mcp_data("global", None, gdata, global_mcp_path)
+        elif global_mcp_raw and global_mcp_path is not None:
+            add_finding("warn", "mcp_manifest", f"{agent_name}:global", f"configured mcp_config not found: {_display_path(global_mcp_path)}")
+
+        mcp_servers_out: list[dict[str, object]] = []
+        live_schemas_by_id: dict[str, tuple[int, int]] = {}
+        for scope, plugin_dir, srv_name, srv_cfg, manifest_disp in raw_server_specs:
+            server_id = f"{scope}:{srv_name}"
+            if srv_cfg.get("disabled") is True:
+                is_remote = bool((srv_cfg.get("serverUrl") or srv_cfg.get("url")) and not srv_cfg.get("command"))
+                mcp_servers_out.append({
+                    "id": server_id,
+                    "scope": scope,
+                    "name": srv_name,
+                    "manifest": manifest_disp,
+                    "disabled": True,
+                    "transport": "remote" if is_remote else "stdio",
+                    "probe": "skipped (disabled)",
+                })
+                continue
+
+            command = srv_cfg.get("command")
+            remote_url = srv_cfg.get("serverUrl") or srv_cfg.get("url")
+            if remote_url and not command:
+                mcp_servers_out.append({
+                    "id": server_id,
+                    "scope": scope,
+                    "name": srv_name,
+                    "manifest": manifest_disp,
+                    "transport": "remote",
+                    "probe": "skipped (remote)",
+                })
+                continue
+            if not isinstance(command, str) or not command.strip():
+                add_finding("error", "mcp_manifest", f"{agent_name}:{server_id}", "MCP server missing 'command' or 'url'")
+                continue
+
+            is_approved = server_id in approved_mcp or (scope == "global" and srv_name in approved_mcp)
+            resolved_cmd, display_cmd = _resolve_stdio_command(command, plugin_dir)
+            cmd_ok = resolved_cmd is not None
+            if not cmd_ok:
+                add_finding(
+                    "error",
+                    "mcp_probe",
+                    f"{agent_name}:{server_id}",
+                    f"stdio command not found or not executable: {display_cmd}",
+                )
+
+            rec: dict[str, object] = {
+                "id": server_id,
+                "scope": scope,
+                "name": srv_name,
+                "manifest": manifest_disp,
+                "transport": "stdio",
+                "command": _display_path(Path(display_cmd)) if display_cmd.startswith("/") else display_cmd,
+                "command_ok": cmd_ok,
+                "approved": is_approved,
+                "probe": "skipped (pass --probe-mcp)",
+            }
+
+            selected_for_probe = probe_mcp is not None and (
+                not requested_mcp
+                or server_id in requested_mcp
+                or (scope == "global" and srv_name in requested_mcp)
+            )
+            if selected_for_probe:
+                if server_id in requested_mcp:
+                    matched_requested_mcp.add(server_id)
+                if scope == "global" and srv_name in requested_mcp:
+                    matched_requested_mcp.add(srv_name)
+                if not is_approved:
+                    rec["probe"] = "refused_unapproved"
+                    total_refused += 1
+                    add_finding(
+                        "error",
+                        "mcp_probe",
+                        f"{agent_name}:{server_id}",
+                        f"refused to spawn unapproved stdio MCP server; add {server_id!r} to [doctor].approved_mcp_servers",
+                    )
+                elif resolved_cmd is None:
+                    rec["probe"] = "skipped (missing command)"
+                else:
+                    raw_args = srv_cfg.get("args", [])
+                    args_list = [str(a) for a in raw_args] if isinstance(raw_args, list) else []
+                    raw_env = srv_cfg.get("env", {})
+                    env_dict = raw_env if isinstance(raw_env, dict) else {}
+                    probe_res = _probe_mcp_stdio(resolved_cmd, args_list, env_dict, plugin_dir, mcp_timeout)
+                    total_probed += 1
+                    rec["probe"] = probe_res["probe"]
+                    if "elapsed_ms" in probe_res:
+                        rec["elapsed_ms"] = probe_res["elapsed_ms"]
+                    if probe_res["probe"] == "ok":
+                        ltc = probe_res.get("live_tool_count")
+                        lsb = probe_res.get("live_schema_bytes")
+                        if isinstance(ltc, int) and isinstance(lsb, int):
+                            live_schemas_by_id[server_id] = (ltc, lsb)
+                    else:
+                        rec["error"] = probe_res.get("error", "probe failed")
+                        add_finding("error", "mcp_probe", f"{agent_name}:{server_id}", str(rec["error"]))
+            elif probe_mcp is not None:
+                rec["probe"] = "skipped (not selected)"
+
+            mcp_servers_out.append(rec)
+
+        schema_dir_raw = str(cfg.get("mcp_schema_dir", ""))
+        schema_dir = Path(schema_dir_raw).expanduser() if schema_dir_raw else None
+        matched_cache_dirs: set[str] = set()
+        mcp_token_rows: list[dict[str, object]] = []
+        mcp_schema_bytes_total = 0
+        mcp_tool_count_total = 0
+        for rec in mcp_servers_out:
+            if rec.get("disabled"):
+                continue
+            scope = str(rec["scope"])
+            srv_name = str(rec["name"])
+            server_id = str(rec["id"])
+            cache_name = srv_name if scope == "global" else f"{scope}_{srv_name}"
+            used_cache = False
+            if schema_dir is not None and schema_dir.is_dir():
+                cdir = schema_dir / cache_name
+                if cdir.is_dir():
+                    matched_cache_dirs.add(cache_name)
+                    files = [f for f in sorted(cdir.glob("*.json")) if f.is_file()]
+                    t_bytes = sum(f.stat().st_size for f in files)
+                    t_count = len(files)
+                    mcp_schema_bytes_total += t_bytes
+                    mcp_tool_count_total += t_count
+                    mcp_token_rows.append({
+                        "id": server_id,
+                        "tools": t_count,
+                        "bytes": t_bytes,
+                        "approx_tokens": round(t_bytes / 4),
+                        "source": "cache",
+                    })
+                    used_cache = True
+            if not used_cache and server_id in live_schemas_by_id:
+                t_count, t_bytes = live_schemas_by_id[server_id]
+                mcp_schema_bytes_total += t_bytes
+                mcp_tool_count_total += t_count
+                mcp_token_rows.append({
+                    "id": server_id,
+                    "tools": t_count,
+                    "bytes": t_bytes,
+                    "approx_tokens": round(t_bytes / 4),
+                    "source": "probe",
+                })
+        mcp_token_rows.sort(key=lambda r: (-(r["bytes"] if isinstance(r["bytes"], int) else 0), str(r["id"])))
+
+        unmatched_cache_dirs: list[str] = []
+        if schema_dir is not None and schema_dir.is_dir():
+            for child in sorted(schema_dir.iterdir()):
+                if child.is_dir() and child.name not in matched_cache_dirs:
+                    unmatched_cache_dirs.append(child.name)
+
+        active_skill_dirs: list[Path] = []
+        if skills_dir is not None or plugins_dir is not None:
+            for hit in _scan_agent_live_skills(cfg).values():
+                if not hit["plugin_disabled"] and not hit["via"]:
+                    active_skill_dirs.append(hit["entry_dir"])
+        rules_rows, scoped_rows = _collect_agent_rules(
+            cfg, plugins_dir, disabled_plugins, path_prefixes, active_skill_dirs
+        )
+
+        ov_a = overlap_agents.get(agent_name, {})
+        skills_tok = int(ov_a.get("active_config_approx_tokens", 0))
+        skills_tr_tok = int(ov_a.get("active_transitive_approx_tokens", 0))
+        rules_tok = round(sum(r["chars"] for r in rules_rows) / 4)
+        scoped_tok = round(sum(r["chars"] for r in scoped_rows) / 4)
+        mcp_tok = round(mcp_schema_bytes_total / 4)
+        always_on_tok = skills_tok + skills_tr_tok + rules_tok
+        total_tok = always_on_tok + mcp_tok
+
+        budget_map = doctor_cfg.get("budget")
+        budget_cfg = budget_map.get(agent_name, {}) if isinstance(budget_map, dict) else {}
+        if not isinstance(budget_cfg, dict):
+            budget_cfg = {}
+        warn_always = budget_cfg.get("warn_always_on_tokens", cfg.get("warn_always_on_tokens"))
+        warn_total = budget_cfg.get("warn_tokens", cfg.get("warn_tokens"))
+        if isinstance(warn_always, (int, float)) and always_on_tok > warn_always:
+            add_finding(
+                "warn",
+                "token_budget",
+                f"{agent_name}:always_on",
+                f"always-on tokens (~{always_on_tok}) exceed budget ({int(warn_always)})",
+            )
+        if isinstance(warn_total, (int, float)) and total_tok > warn_total:
+            add_finding(
+                "warn",
+                "token_budget",
+                f"{agent_name}:total",
+                f"total tokens with MCP schemas (~{total_tok}) exceed budget ({int(warn_total)})",
+            )
+
+        agents_out[agent_name] = {
+            "tokens": {
+                "skills_tokens": skills_tok,
+                "skills_transitive_tokens": skills_tr_tok,
+                "rules_tokens": rules_tok,
+                "always_on_tokens": always_on_tok,
+                "mcp_schema_tokens": mcp_tok,
+                "mcp_tool_count": mcp_tool_count_total,
+                "total_with_mcp_schemas_tokens": total_tok,
+                "scoped_rules_tokens": scoped_tok,
+                "note": "MCP schema totals use cached or probed full schemas; hosts may lazy-load them.",
+                "rules": rules_rows,
+                "scoped_rules": scoped_rows,
+                "mcp_servers": mcp_token_rows,
+                "unmatched_schema_cache_dirs": unmatched_cache_dirs,
+            },
+            "mcp_manifests": mcp_manifests,
+            "mcp_servers": mcp_servers_out,
+        }
+
+    for missing_req in sorted(requested_mcp - matched_requested_mcp):
+        add_finding("error", "mcp_probe", missing_req, f"requested MCP server not found: {missing_req}")
+
+    err_count = sum(1 for f in findings if f["severity"] == "error")
+    warn_count = sum(1 for f in findings if f["severity"] == "warn")
+    return {
+        "today": today_date.isoformat(),
+        "summary": {
+            "errors": err_count,
+            "warnings": warn_count,
+            "ok": err_count == 0,
+            "checked_agents": agent_names,
+            "mcp_probed": total_probed,
+            "mcp_refused": total_refused,
+        },
+        "findings": findings,
+        "agents": agents_out,
+        "review_after": review_rows,
+    }
+
+
+def print_doctor_report(report: dict, as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return
+
+    s = report["summary"]
+    status = "OK" if s["ok"] else "FAILED"
+    print(f"\n=== Skills Doctor ({report['today']}) [{status}] ===")
+    print(
+        f"  errors={s['errors']}  warnings={s['warnings']}  "
+        f"agents={','.join(s['checked_agents']) or '(none)'}  "
+        f"mcp_probed={s['mcp_probed']}  mcp_refused={s['mcp_refused']}"
+    )
+
+    print("\n=== Findings ===")
+    if not report["findings"]:
+        print("  (none)")
+    for f in report["findings"]:
+        print(f"  [{f['severity'].upper():<5}] {f['check']:<13} {f['target']}: {f['message']}")
+
+    print("\n=== Prompt-Token Budget (approx. chars / 4) ===")
+    for agent_name, adata in report["agents"].items():
+        t = adata["tokens"]
+        print(
+            f"  agent[{agent_name}]: always_on=~{t['always_on_tokens']} tok "
+            f"(skills=~{t['skills_tokens']} + transitive=~{t['skills_transitive_tokens']} "
+            f"+ rules=~{t['rules_tokens']})  "
+            f"mcp_schemas=~{t['mcp_schema_tokens']} tok ({t['mcp_tool_count']} tools)  "
+            f"total=~{t['total_with_mcp_schemas_tokens']} tok  "
+            f"scoped_gemini_md=~{t['scoped_rules_tokens']} tok"
+        )
+        if t["rules"]:
+            top_r = ", ".join(f"{r['source']}=~{r['approx_tokens']}" for r in t["rules"][:5])
+            print(f"    rules: {top_r}")
+        if t["scoped_rules"]:
+            top_s = ", ".join(f"{r['source']}=~{r['approx_tokens']}" for r in t["scoped_rules"][:5])
+            print(f"    scoped GEMINI.md: {top_s}")
+        if t["mcp_servers"]:
+            top_m = ", ".join(
+                f"{m['id']}=~{m['approx_tokens']} ({m['tools']}t)" for m in t["mcp_servers"][:6]
+            )
+            extra = f", +{len(t['mcp_servers']) - 6} more" if len(t["mcp_servers"]) > 6 else ""
+            print(f"    mcp schemas (may lazy-load): {top_m}{extra}")
+        if t["unmatched_schema_cache_dirs"]:
+            dirs = ", ".join(t["unmatched_schema_cache_dirs"][:8])
+            print(f"    unmatched schema cache dirs ({len(t['unmatched_schema_cache_dirs'])}): {dirs}")
+
+    print("\n=== MCP Servers ===")
+    any_srv = False
+    for agent_name, adata in report["agents"].items():
+        for srv in adata["mcp_servers"]:
+            any_srv = True
+            appr = ""
+            if srv.get("transport") == "stdio" and not srv.get("disabled"):
+                appr = " [approved]" if srv.get("approved") else " [unapproved]"
+            print(f"  - {agent_name}:{srv['id']} ({srv['transport']}{appr}) -> {srv['probe']}")
+    if not any_srv:
+        print("  (none)")
+
+    print("\n=== Review-After Dates ===")
+    if not report["review_after"]:
+        print("  (none)")
+    for r in report["review_after"]:
+        days = r["days_remaining"]
+        if isinstance(days, int) and days > 0:
+            when = f"in {days}d"
+        elif isinstance(days, int) and days < 0:
+            when = f"{-days}d overdue"
+        elif days == 0:
+            when = "due today"
+        else:
+            when = "invalid"
+        note = f" — {r['note']}" if r.get("note") else ""
+        print(f"  - [{r['status']:<9}] {r['kind']}:{r['name']}  {r['review_after']} ({when}){note}")
+    print()
+
+
+# ---------------------------------------------------------------------------
 
 def main() -> int:
     global DRY_RUN, VERBOSE, QUIET_LOG
@@ -1449,9 +2518,27 @@ def main() -> int:
         help="print read-only cross-tier overlap and unmanaged-drift report, then exit",
     )
     ap.add_argument(
+        "--doctor",
+        action="store_true",
+        help="print read-only health, token-budget, expiry, MCP manifest, and path-safety report, then exit",
+    )
+    ap.add_argument(
+        "--probe-mcp",
+        nargs="*",
+        default=None,
+        metavar="SERVER_ID",
+        help="with --doctor, probe approved stdio MCP servers (all if omitted, or listed <scope>:<name> IDs)",
+    )
+    ap.add_argument(
+        "--mcp-timeout",
+        type=float,
+        default=5.0,
+        help="per-server timeout in seconds for --probe-mcp (default: 5.0)",
+    )
+    ap.add_argument(
         "--json",
         action="store_true",
-        help="emit JSON output for --overlaps",
+        help="emit JSON output for --overlaps or --doctor",
     )
     ap.add_argument(
         "--agents",
@@ -1465,7 +2552,7 @@ def main() -> int:
     )
     args = ap.parse_args()
     DRY_RUN, VERBOSE = args.dry_run, args.verbose
-    QUIET_LOG = bool(args.overlaps and (args.json or not args.verbose))
+    QUIET_LOG = bool((args.overlaps or args.doctor) and (args.json or not args.verbose))
 
     if not REGISTRY_FILE.is_file():
         QUIET_LOG = False
@@ -1516,6 +2603,30 @@ def main() -> int:
         )
         print_overlap_report(report, as_json=args.json)
         return 0
+
+    if args.doctor:
+        doc_agents = (
+            [a.strip() for a in args.agents.split(",") if a.strip()]
+            if args.agents
+            else None
+        )
+        if doc_agents:
+            for agent_name in doc_agents:
+                if agent_name not in agents_cfg:
+                    QUIET_LOG = False
+                    log(f"ERROR: unknown agent {agent_name!r} (known: {', '.join(agents_cfg)})")
+                    return 1
+        report = collect_doctor_report(
+            registry,
+            skills,
+            agents_cfg,
+            selected_agents=doc_agents,
+            inactive_keys=inactive_keys,
+            probe_mcp=args.probe_mcp,
+            mcp_timeout=args.mcp_timeout,
+        )
+        print_doctor_report(report, as_json=args.json)
+        return 1 if report["summary"]["errors"] else 0
 
     selected_agents = (
         [a.strip() for a in args.agents.split(",") if a.strip()]

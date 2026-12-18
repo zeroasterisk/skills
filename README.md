@@ -169,9 +169,12 @@ gemini skills link ./plugins/writing-and-editorial/skills/alan-writing-style
 4. Generates ARD-compliant [Agentic Resource Discovery](https://agenticresourcediscovery.org/) catalogs (`ai-catalog.json`).
 
 ```bash
-./sync.py               # Reconcile registry and generate catalogs
-./sync.py --dry-run     # Preview actions without writing
-./sync.py --verbose     # Show all skipped and included skills
+./sync.py                       # Reconcile registry and generate catalogs
+./sync.py --overlaps            # Read-only cross-tier overlap & drift report
+./sync.py --doctor              # Read-only budget, review_after, MCP manifest & safety audit
+./sync.py --doctor --probe-mcp  # Also probe approved stdio MCP servers (timeout-bounded)
+./sync.py --dry-run             # Preview actions without writing
+./sync.py --verbose             # Show all skipped and included skills
 ```
 
 ---

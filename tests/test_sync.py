@@ -442,5 +442,290 @@ note = "both stay active"
         self.assertEqual(j["active_transitive_skills"], 1)
 
 
+class DoctorTest(FakeEnv):
+    """Hermetic tests for --doctor safety, expiry, MCP manifests/probes, and token budgets."""
+
+    def run_sync_raw(self, *args: str) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ, HOME=str(self.home))
+        return subprocess.run(
+            [sys.executable, str(self.repo / "sync.py"), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    def test_doctor_is_read_only_and_clean_json(self) -> None:
+        import json
+
+        self.run_sync()
+        before_home = snapshot(self.home)
+        before_repo = snapshot(self.repo)
+
+        proc = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("[sync]", proc.stdout)
+        data = json.loads(proc.stdout)
+        self.assertTrue(data["summary"]["ok"])
+        self.assertEqual(data["summary"]["errors"], 0)
+        self.assertEqual(data["summary"]["warnings"], 0)
+
+        text_proc = self.run_sync_raw("--doctor")
+        self.assertEqual(text_proc.returncode, 0, text_proc.stdout + text_proc.stderr)
+        self.assertIn("[OK]", text_proc.stdout)
+        self.assertEqual(before_home, snapshot(self.home))
+        self.assertEqual(before_repo, snapshot(self.repo))
+
+    def test_rejects_unsafe_identifiers_and_traversal(self) -> None:
+        import json
+
+        sync = load_sync_module()
+        for good in ("alan-writing-style", "foo_bar", "Google.pkg.v1", "a:b@1+2"):
+            self.assertIsNone(sync.validate_identifier(good), good)
+        for bad in ("", ".", "..", "a/b", "../x", "x\\y", "a b", "a;rm", "a$HOME", "a`id`", "a'b", 'a"b', "a|b", "a&b"):
+            self.assertIsNotNone(sync.validate_identifier(bad), bad)
+        for bad_path in ("", "/abs", "skills/.", "skills/..", "a/b/..", "a//b", "a/b;c"):
+            self.assertIsNotNone(sync.validate_identifier(bad_path, allow_slash=True), bad_path)
+        self.assertIsNone(sync.validate_identifier("repo/shared/humanizer", allow_slash=True))
+
+        # Wire an unsafe skills.json traversal path and an unsafe MCP server key and skill frontmatter name.
+        bad_plug = self.plugins_dir / "bad-plug"
+        write(bad_plug / "plugin.json", json.dumps({"name": "bad-plug"}))
+        write(bad_plug / "skills.json", json.dumps({"entries": [{"path": "repo/../secret"}]}))
+        write(bad_plug / "mcp_config.json", json.dumps({"mcpServers": {"bad;name": {"command": sys.executable}}}))
+        write(self.skills_dir / "evil-fm/SKILL.md", "---\nname: ../escape\ndescription: x\n---\n")
+
+        proc = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(proc.returncode, 1)
+        data = json.loads(proc.stdout)
+        targets = {(f["check"], f["severity"], f["target"]) for f in data["findings"]}
+        self.assertIn(("path_safety", "error", "jetski:plugins/bad-plug/skills.json"), targets)
+        self.assertIn(("path_safety", "error", "jetski:mcp:bad-plug:bad;name"), targets)
+        self.assertIn(("path_safety", "error", "jetski:skills/evil-fm:name"), targets)
+
+    def test_review_after_expiry_and_validation(self) -> None:
+        import json
+
+        write(
+            self.repo / "plain/meta-due/SKILL.md",
+            '---\nname: meta-due\ndescription: d\nmetadata:\n  review_after: "2020-05-01"\n---\n',
+        )
+        write(
+            self.home / ".config/skills-sync/local.toml",
+            """
+[skill.a]
+review_after = "2020-01-01"
+note = "legacy trial"
+
+[skill.b]
+review_after = 2099-12-31
+note = "far future"
+""",
+        )
+        proc = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        rows = {r["name"]: r for r in data["review_after"]}
+        self.assertEqual(rows["a"]["status"], "expired")
+        self.assertEqual(rows["meta-due"]["status"], "expired")
+        self.assertEqual(rows["b"]["status"], "ok")
+        self.assertEqual(data["summary"]["warnings"], 2)
+
+        # Malformed review_after must be an error (exit 1).
+        write(
+            self.home / ".config/skills-sync/local.toml",
+            '[skill.a]\nreview_after = "not-a-date"\n',
+        )
+        bad = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(bad.returncode, 1)
+        bad_data = json.loads(bad.stdout)
+        self.assertTrue(any(f["check"] == "review_after" and f["severity"] == "error" for f in bad_data["findings"]))
+
+    def test_mcp_manifest_mismatch_symlink_and_drift(self) -> None:
+        import json
+
+        self.run_sync()
+        # 1. Plugin with only mcp.json -> mismatch warning.
+        only_alt = self.plugins_dir / "only-alt"
+        write(only_alt / "plugin.json", "{}")
+        write(only_alt / "mcp.json", json.dumps({"mcpServers": {"s1": {"command": sys.executable}}}))
+
+        # 2. Plugin with mcp_config.json symlinked to mcp.json -> ok, no warning, no double-count.
+        linked = self.plugins_dir / "linked-ok"
+        write(linked / "plugin.json", "{}")
+        write(linked / "mcp.json", json.dumps({"mcpServers": {"s2": {"command": sys.executable}}}))
+        (linked / "mcp_config.json").symlink_to("mcp.json")
+
+        # 3. Plugin with differing mcp.json and mcp_config.json -> drift warning.
+        drifted = self.plugins_dir / "drifted"
+        write(drifted / "plugin.json", "{}")
+        write(drifted / "mcp.json", json.dumps({"mcpServers": {"s3": {"command": sys.executable, "args": ["-V"]}}}))
+        write(drifted / "mcp_config.json", json.dumps({"mcpServers": {"s3": {"command": sys.executable}}}))
+
+        # 4. Disabled plugin with only mcp.json -> ignored.
+        off = self.plugins_dir / "off-plug"
+        write(off / "plugin.json", json.dumps({"disabled": True}))
+        write(off / "mcp.json", json.dumps({"mcpServers": {"s4": {"command": sys.executable}}}))
+
+        proc = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        warns = [(f["target"], f["message"]) for f in data["findings"] if f["severity"] == "warn"]
+        self.assertTrue(any(t == "jetski:only-alt" and "mismatch" in m for t, m in warns), warns)
+        self.assertTrue(any(t == "jetski:drifted" and "drift" in m for t, m in warns), warns)
+        self.assertFalse(any(t == "jetski:linked-ok" for t, _ in warns), warns)
+        self.assertFalse(any(t == "jetski:off-plug" for t, _ in warns), warns)
+
+        server_ids = [s["id"] for s in data["agents"]["jetski"]["mcp_servers"]]
+        self.assertEqual(server_ids.count("linked-ok:s2"), 1)
+        self.assertNotIn("only-alt:s1", server_ids)
+
+        # 5. Broken symlink and invalid JSON -> exit 1 errors.
+        broken = self.plugins_dir / "broken-mcp"
+        write(broken / "plugin.json", "{}")
+        (broken / "mcp_config.json").symlink_to("missing.json")
+        bad_json = self.plugins_dir / "bad-json"
+        write(bad_json / "plugin.json", "{}")
+        write(bad_json / "mcp_config.json", "{not json")
+        err_proc = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(err_proc.returncode, 1)
+
+    def test_token_budget_includes_mcp_schemas_and_rules(self) -> None:
+        import json
+
+        self.run_sync()
+        # Add always-on rule, plugin rule, scoped GEMINI.md, global MCP server + cached schemas,
+        # plus an unmatched schema cache dir that must NOT be counted in configured totals.
+        write(self.home / ".gemini/config/rules/global.md", "r" * 400)  # 100 tok
+        write(self.home / ".gemini/config/plugins/p1/GEMINI.md", "g" * 800)  # 200 tok scoped
+        write(
+            self.home / ".gemini/config/mcp_config.json",
+            json.dumps({"mcpServers": {"demo": {"serverUrl": "https://mcp.example.com"}}}),
+        )
+        schema_dir = self.home / ".gemini/mcp-cache"
+        write(schema_dir / "demo/tool_a.json", "x" * 1000)
+        write(schema_dir / "demo/tool_b.json", "x" * 600)  # 1600 bytes = 400 tok
+        write(schema_dir / "orphan/unused.json", "z" * 4000)
+        write(
+            self.home / ".config/skills-sync/local.toml",
+            f"""
+[agents.jetski]
+mcp_schema_dir = "{schema_dir}"
+
+[doctor.budget.jetski]
+warn_tokens = 300
+warn_always_on_tokens = 50
+""",
+        )
+        proc = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(proc.stdout)
+        tok = data["agents"]["jetski"]["tokens"]
+        self.assertEqual(tok["rules_tokens"], 100)
+        self.assertEqual(tok["scoped_rules_tokens"], 200)
+        self.assertEqual(tok["mcp_schema_tokens"], 400)
+        self.assertEqual(tok["mcp_tool_count"], 2)
+        self.assertGreater(tok["skills_tokens"], 0)
+        self.assertEqual(tok["always_on_tokens"], tok["skills_tokens"] + 100)
+        self.assertEqual(tok["total_with_mcp_schemas_tokens"], tok["always_on_tokens"] + 400)
+        self.assertEqual(tok["unmatched_schema_cache_dirs"], ["orphan"])
+        budget_warns = [f for f in data["findings"] if f["check"] == "token_budget"]
+        self.assertEqual(len(budget_warns), 2)
+
+    def test_mcp_probe_approval_framing_timeout_and_secrets(self) -> None:
+        import json
+        import time as _time
+
+        self.run_sync()
+        sentinel = self.tmp / "unapproved-ran"
+        secret_env = "SUPER_SECRET_ENV_VALUE_999"
+        secret_hdr = "Bearer SUPER_SECRET_HDR_888"
+
+        plug = self.plugins_dir / "mcp-plug"
+        write(plug / "plugin.json", "{}")
+        scripts = plug / "bin"
+        write(
+            scripts / "good.py",
+            "import json, sys\n"
+            "for line in sys.stdin:\n"
+            "  msg = json.loads(line)\n"
+            "  if msg.get('id') == 1:\n"
+            "    print(json.dumps({'jsonrpc':'2.0','id':1,'result':{'protocolVersion':'2024-11-05','capabilities':{}}}), flush=True)\n"
+            "  elif msg.get('id') == 2:\n"
+            "    print(json.dumps({'jsonrpc':'2.0','id':2,'result':{'tools':[{'name':'ping','description':'ok'}]}}), flush=True)\n",
+        )
+        write(
+            scripts / "noisy.py",
+            "import sys; print('serving banner on stdout!', flush=True); sys.stdin.read()\n",
+        )
+        write(
+            scripts / "hang.py",
+            "import time; time.sleep(30)\n",
+        )
+        write(
+            scripts / "unapproved.py",
+            f"from pathlib import Path; Path({str(sentinel)!r}).write_text('ran')\n",
+        )
+        write(
+            plug / "mcp_config.json",
+            json.dumps({
+                "mcpServers": {
+                    "good": {"command": sys.executable, "args": ["${PLUGIN_ROOT}/bin/good.py"], "env": {"API_KEY": secret_env}},
+                    "noisy": {"command": sys.executable, "args": ["${PLUGIN_ROOT}/bin/noisy.py"]},
+                    "hang": {"command": sys.executable, "args": ["${PLUGIN_ROOT}/bin/hang.py"]},
+                    "unapproved": {"command": sys.executable, "args": ["${PLUGIN_ROOT}/bin/unapproved.py"]},
+                    "remote": {"serverUrl": "https://mcp.example.com", "headers": {"Authorization": secret_hdr}},
+                }
+            }),
+        )
+        write(
+            self.home / ".config/skills-sync/local.toml",
+            """
+[doctor]
+approved_mcp_servers = ["mcp-plug:good", "mcp-plug:noisy", "mcp-plug:hang"]
+""",
+        )
+
+        # Without --probe-mcp: nothing spawns, exit 0, no secrets leaked.
+        no_probe = self.run_sync_raw("--doctor", "--json")
+        self.assertEqual(no_probe.returncode, 0, no_probe.stdout + no_probe.stderr)
+        self.assertFalse(sentinel.exists())
+        self.assertNotIn(secret_env, no_probe.stdout + no_probe.stderr)
+        self.assertNotIn(secret_hdr, no_probe.stdout + no_probe.stderr)
+
+        # Single approved good server probe -> exit 0, ok, and captures live tools/list schema bytes.
+        good_proc = self.run_sync_raw("--doctor", "--json", "--probe-mcp", "mcp-plug:good")
+        self.assertEqual(good_proc.returncode, 0, good_proc.stdout + good_proc.stderr)
+        self.assertFalse(sentinel.exists())
+        self.assertNotIn(secret_env, good_proc.stdout)
+        self.assertNotIn(secret_hdr, good_proc.stdout)
+        good_data = json.loads(good_proc.stdout)
+        srvs = {s["id"]: s for s in good_data["agents"]["jetski"]["mcp_servers"]}
+        self.assertEqual(srvs["mcp-plug:good"]["probe"], "ok")
+        self.assertEqual(srvs["mcp-plug:unapproved"]["probe"], "skipped (not selected)")
+        self.assertEqual(good_data["agents"]["jetski"]["tokens"]["mcp_tool_count"], 1)
+        self.assertGreater(good_data["agents"]["jetski"]["tokens"]["mcp_schema_tokens"], 0)
+
+        # Full --probe-mcp with short timeout -> refuses unapproved without spawning, catches noisy framing & timeout quickly.
+        t0 = _time.monotonic()
+        all_proc = self.run_sync_raw("--doctor", "--json", "--probe-mcp", "--mcp-timeout", "0.4")
+        elapsed = _time.monotonic() - t0
+        self.assertEqual(all_proc.returncode, 1)
+        self.assertLess(elapsed, 5.0)
+        self.assertFalse(sentinel.exists(), "unapproved MCP server must NEVER be spawned")
+        all_data = json.loads(all_proc.stdout)
+        all_srvs = {s["id"]: s for s in all_data["agents"]["jetski"]["mcp_servers"]}
+        self.assertEqual(all_srvs["mcp-plug:good"]["probe"], "ok")
+        self.assertEqual(all_srvs["mcp-plug:noisy"]["probe"], "fail_framing")
+        self.assertEqual(all_srvs["mcp-plug:hang"]["probe"], "fail_timeout")
+        self.assertEqual(all_srvs["mcp-plug:unapproved"]["probe"], "refused_unapproved")
+        self.assertEqual(all_data["summary"]["mcp_refused"], 1)
+
+        # Unknown server ID -> error.
+        unk = self.run_sync_raw("--doctor", "--probe-mcp", "mcp-plug:does-not-exist")
+        self.assertEqual(unk.returncode, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
