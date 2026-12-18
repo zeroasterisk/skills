@@ -27,6 +27,15 @@ Per-agent exclusions (set in ~/.config/skills-sync/local.toml under [agents.<nam
   per-entry symlinks, minus the excluded skills. A plugin whose skills are ALL excluded
   is skipped entirely (including its agents/ and hooks.json), as if excluded by name.
 
+Observe-only sources & overlap triage (in ~/.config/skills-sync/local.toml):
+  [[source]] with `sync = false` classifies externally managed or local skills into a
+  tier for --list-tiers and --overlaps without creating/removing symlinks or writing
+  catalogs. Under [agents.<name>], optional `disabled_plugins = [...]` reflects plugins
+  toggled off in the host UI, and `[agents.<name>.path_prefixes]` maps manifest prefix
+  keys (e.g. from plugin skills.json) to local directories for transitive overlap checks.
+  `[overlaps.<name>]` records triage decisions (`strategy = "overlay" | "keep-all" |
+  "sync"`, optional `winner`, `note`, and `members = [...]` for semantic groups).
+
 Catalog isolation:
   - Repo-tracked ai-catalog.json and ai-catalog.<slug>.json include ONLY "zeroasterisk"
     public sources — zero internal URLs or corp/OPM skills ever enter the git repo.
@@ -81,6 +90,7 @@ SKILL_MEDIA_TYPE = "application/ai-skill+md"
 
 DRY_RUN = False
 VERBOSE = False
+QUIET_LOG = False
 
 MANAGED_WORKSPACE_ROOTS: list[str] = [
     str(REGISTRY_DIR),
@@ -93,6 +103,8 @@ def register_managed_roots(sources: list[dict], agents_cfg: dict[str, dict]) -> 
     seen = set(MANAGED_WORKSPACE_ROOTS)
     raw_paths: list[str] = []
     for src in sources:
+        if not src.get("sync", True):
+            continue
         if src.get("path"):
             raw_paths.append(src["path"])
         raw_paths.extend(src.get("fallback_paths", []))
@@ -109,7 +121,8 @@ def register_managed_roots(sources: list[dict], agents_cfg: dict[str, dict]) -> 
 
 
 def log(msg: str) -> None:
-    print(f"[sync] {msg}")
+    if not QUIET_LOG:
+        print(f"[sync] {msg}")
 
 
 def verbose(msg: str) -> None:
@@ -259,7 +272,14 @@ def load_registry() -> dict:
     if "agents" in overlay:
         agents = registry.setdefault("agents", {})
         for agent_name, agent_over in overlay["agents"].items():
-            agents[agent_name] = agents.get(agent_name, {}) | agent_over
+            merged = agents.get(agent_name, {}) | agent_over
+            if isinstance(agents.get(agent_name, {}).get("path_prefixes"), dict) and isinstance(
+                agent_over.get("path_prefixes"), dict
+            ):
+                merged["path_prefixes"] = (
+                    agents[agent_name]["path_prefixes"] | agent_over["path_prefixes"]
+                )
+            agents[agent_name] = merged
 
     if "source_overrides" in overlay:
         by_name = {s["name"]: s for s in registry.get("source", [])}
@@ -274,6 +294,11 @@ def load_registry() -> dict:
         skills_over = registry.setdefault("skill", {})
         for sk_name, sk_over in overlay["skill"].items():
             skills_over[sk_name] = skills_over.get(sk_name, {}) | sk_over
+
+    if "overlaps" in overlay:
+        overlaps_over = registry.setdefault("overlaps", {})
+        for ov_name, ov_cfg in overlay["overlaps"].items():
+            overlaps_over[ov_name] = overlaps_over.get(ov_name, {}) | ov_cfg
 
     return registry
 
@@ -303,8 +328,40 @@ def clone_missing(source: dict) -> None:
     subprocess.run(["git", "clone", "--depth", "1", repo, str(dest)], check=True)
 
 
-def discover(source: dict, overrides: dict) -> list[dict]:
+def _iter_skill_mds(root: Path) -> list[Path]:
+    """Yield SKILL.md paths for a single skill, a plugin dir (even with symlinked skills/), or a tree."""
+    direct = root / "SKILL.md"
+    if direct.is_file():
+        return [direct]
+    skills_sub = root / "skills"
+    if (root / "plugin.json").is_file() and skills_sub.is_dir():
+        return [
+            child / "SKILL.md"
+            for child in sorted(skills_sub.iterdir())
+            if child.is_dir() and (child / "SKILL.md").is_file()
+        ]
+    found: dict[str, Path] = {}
+    for sm in sorted(root.rglob("SKILL.md")):
+        found[str(sm)] = sm
+    # Also step one level into symlinked child skill dirs when scanning a flat skills directory.
+    try:
+        for child in sorted(root.iterdir()):
+            if child.is_symlink() and child.is_dir():
+                sm = child / "SKILL.md"
+                if sm.is_file():
+                    found[str(sm)] = sm
+    except OSError:
+        pass
+    return [found[k] for k in sorted(found)]
+
+
+def discover(
+    source: dict,
+    overrides: dict,
+    inactive_out: list[Path] | None = None,
+) -> list[dict]:
     tier = source.get("tier", PUBLIC_TIER)
+    is_synced = bool(source.get("sync", True))
     candidate_roots = [norm_path(source["path"])]
     for fb in source.get("fallback_paths", []):
         candidate_roots.append(norm_path(fb))
@@ -324,11 +381,11 @@ def discover(source: dict, overrides: dict) -> list[dict]:
 
     for root in existing_roots:
         is_fallback = root != primary_root
-        for skill_md in sorted(root.rglob("SKILL.md")):
+        for skill_md in _iter_skill_mds(root):
             skill_dir = skill_md.parent
             rel = skill_dir.relative_to(root).as_posix()
             if rel == ".":
-                continue
+                rel = root.name
             if matches(rel, exclude):
                 verbose(f"skip (excluded): {source['name']}/{rel}")
                 continue
@@ -346,8 +403,10 @@ def discover(source: dict, overrides: dict) -> list[dict]:
                 verbose(f"note (disable-model-invocation=true): {name}")
 
             over = overrides.get(name, {}) | overrides.get(skill_dir.name, {})
-            if over.get("active") is False:
+            if is_synced and over.get("active") is False:
                 seen_dirs.add(skill_dir.name)
+                if inactive_out is not None:
+                    inactive_out.append(skill_md)
                 verbose(f"skip (inactive): {name}")
                 continue
 
@@ -823,20 +882,23 @@ def write_catalogs(
 
 def print_tier_report(skills: list[dict], agents_cfg: dict[str, dict]) -> None:
     print("\n=== Skill Tiers Resolved ===")
-    for tier in KNOWN_TIERS:
+    all_tiers = list(KNOWN_TIERS) + sorted({s["tier"] for s in skills if s["tier"] not in KNOWN_TIERS})
+    for tier in all_tiers:
         tier_skills = [s for s in skills if s["tier"] == tier]
+        if not tier_skills and tier not in KNOWN_TIERS:
+            continue
+        synced = [s for s in tier_skills if s["source"].get("sync", True)]
+        observed = [s for s in tier_skills if not s["source"].get("sync", True)]
         sources = sorted({s["source"]["name"] for s in tier_skills})
-        print(f"  - {tier:<14} : {len(tier_skills):>2} skill(s)  sources={sources}")
-    other_tiers = sorted({s["tier"] for s in skills if s["tier"] not in KNOWN_TIERS})
-    for tier in other_tiers:
-        tier_skills = [s for s in skills if s["tier"] == tier]
-        print(f"  - {tier:<14} : {len(tier_skills):>2} skill(s)")
+        detail = f" (synced={len(synced)}, observed={len(observed)})" if observed else ""
+        print(f"  - {tier:<14} : {len(tier_skills):>2} skill(s){detail}  sources={sources}")
 
-    print("\n=== Agent Tier Subscriptions ===")
+    synced_skills = [s for s in skills if s["source"].get("sync", True)]
+    print("\n=== Agent Tier Subscriptions (synced) ===")
     for agent_name, cfg in agents_cfg.items():
         status = "ENABLED " if cfg.get("enabled", False) else "opt-in  "
         tiers = cfg.get("tiers", [])
-        matched = filter_skills_for_agent(skills, agent_name, tiers, cfg)
+        matched = filter_skills_for_agent(synced_skills, agent_name, tiers, cfg)
         print(
             f"  - {agent_name:<12} [{status}] tiers={tiers} -> {len(matched)} skill(s)"
         )
@@ -847,11 +909,30 @@ def _normalize_skill_name(name: str) -> str:
     return re.sub(r"[-_]+", "-", name.strip().lower())
 
 
+def _version_tuple(ver: str) -> tuple[int, ...]:
+    if not ver:
+        return ()
+    return tuple(int(part) for part in re.findall(r"\d+", ver))
+
+
+def _is_strictly_newer(candidate: dict, baseline: dict) -> bool:
+    vc = _version_tuple(str(candidate.get("version", "")))
+    vb = _version_tuple(str(baseline.get("version", "")))
+    if vc and vb and vc != vb:
+        return vc > vb
+    mc = str(candidate.get("mtime", ""))
+    mb = str(baseline.get("mtime", ""))
+    if mc and mb and mc != mb:
+        return mc > mb
+    return False
+
+
 def _real_path_key(path: Path) -> str:
     try:
-        return os.path.realpath(path)
+        real = os.path.realpath(path)
     except OSError:
-        return os.path.abspath(str(path))
+        real = os.path.abspath(str(path))
+    return re.sub(r"/\d+/depot/", "/head/depot/", real)
 
 
 def _bucket_unmanaged_entry(entry: Path, is_plugin: bool, plugin_name: str | None) -> str:
@@ -860,8 +941,7 @@ def _bucket_unmanaged_entry(entry: Path, is_plugin: bool, plugin_name: str | Non
     if entry.is_symlink():
         real = _real_path_key(entry)
         parent_str = str(Path(real).parent)
-        # Collapse numeric depot snapshot prefixes into a stable label.
-        m = re.match(r"^.*/\d+/depot/(.+)$", parent_str)
+        m = re.match(r"^.*/(?:head|\d+)/depot/(.+)$", parent_str)
         if m:
             return f"depot:{m.group(1)}"
         home = str(Path.home())
@@ -871,38 +951,223 @@ def _bucket_unmanaged_entry(entry: Path, is_plugin: bool, plugin_name: str | Non
     return "local:standalone"
 
 
-def collect_overlap_report(skills: list[dict], agents_cfg: dict[str, dict]) -> dict:
+def _plugin_manifest_disabled(plugin_dir: Path) -> bool:
+    pj = plugin_dir / "plugin.json"
+    if not pj.is_file():
+        return False
+    try:
+        data = json.loads(pj.read_text(encoding="utf-8"))
+        return bool(data.get("disabled", False))
+    except (OSError, ValueError):
+        return False
+
+
+def _scan_agent_live_skills(agent_cfg: dict) -> dict[str, dict]:
+    """Scan an agent's live skills_dir, plugins_dir, and optional plugin skills.json manifests."""
+    live: dict[str, dict] = {}
+    skills_dir_raw = agent_cfg.get("skills_dir", "")
+    plugins_dir_raw = agent_cfg.get("plugins_dir", "")
+    disabled_plugins = set(agent_cfg.get("disabled_plugins", []))
+    path_prefixes: dict[str, str] = {
+        k.rstrip("/"): str(norm_path(v))
+        for k, v in agent_cfg.get("path_prefixes", {}).items()
+    }
+
+    if skills_dir_raw:
+        sdir = Path(skills_dir_raw).expanduser()
+        if sdir.is_dir():
+            for child in sorted(sdir.iterdir()):
+                sm = child / "SKILL.md"
+                if sm.is_file():
+                    rk = _real_path_key(sm)
+                    live.setdefault(
+                        rk,
+                        {
+                            "entry_dir": child,
+                            "skill_md": sm,
+                            "is_plugin": False,
+                            "plugin_name": None,
+                            "plugin_disabled": False,
+                            "via": "",
+                        },
+                    )
+
+    transitive_candidates: list[tuple[Path, str]] = []
+    if plugins_dir_raw:
+        pdir = Path(plugins_dir_raw).expanduser()
+        if pdir.is_dir():
+            for plugin in sorted(pdir.iterdir()):
+                if not plugin.is_dir():
+                    continue
+                is_dis = plugin.name in disabled_plugins or _plugin_manifest_disabled(plugin)
+                pskills = plugin / "skills"
+                if pskills.is_dir():
+                    for child in sorted(pskills.iterdir()):
+                        sm = child / "SKILL.md"
+                        if sm.is_file():
+                            rk = _real_path_key(sm)
+                            live.setdefault(
+                                rk,
+                                {
+                                    "entry_dir": child,
+                                    "skill_md": sm,
+                                    "is_plugin": True,
+                                    "plugin_name": plugin.name,
+                                    "plugin_disabled": is_dis,
+                                    "via": "",
+                                },
+                            )
+                sjson = plugin / "skills.json"
+                if not is_dis and path_prefixes and sjson.is_file():
+                    try:
+                        manifest = json.loads(sjson.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        manifest = {}
+                    for item in manifest.get("entries", []):
+                        raw_rel = item.get("path", "") if isinstance(item, dict) else ""
+                        if not raw_rel:
+                            continue
+                        for pref, root in path_prefixes.items():
+                            if raw_rel == pref or raw_rel.startswith(pref + "/"):
+                                rest = raw_rel[len(pref) :].lstrip("/")
+                                resolved = Path(root) / rest if rest else Path(root)
+                                if (resolved / "SKILL.md").is_file():
+                                    transitive_candidates.append((resolved, plugin.name))
+                                break
+
+    for tdir, plugin_name in transitive_candidates:
+        sm = tdir / "SKILL.md"
+        rk = _real_path_key(sm)
+        live.setdefault(
+            rk,
+            {
+                "entry_dir": tdir,
+                "skill_md": sm,
+                "is_plugin": False,
+                "plugin_name": plugin_name,
+                "plugin_disabled": False,
+                "via": f"skills.json:{plugin_name}",
+            },
+        )
+    return live
+
+
+def _evaluate_overlap_triage(
+    group_key: str,
+    copies: list[dict],
+    policy: dict | None,
+    primary_agent: str | None,
+) -> tuple[str, list[str]]:
+    """Compute triage label and warnings for an overlap group."""
+    warnings: list[str] = []
+    if primary_agent:
+        active = [c for c in copies if c["status_by_agent"].get(primary_agent) == "ACTIVE"]
+        non_active = [c for c in copies if c["status_by_agent"].get(primary_agent) != "ACTIVE"]
+    else:
+        active = [c for c in copies if "ACTIVE" in c["status_by_agent"].values()]
+        non_active = [c for c in copies if c not in active]
+
+    if not policy:
+        label = "UNTRIAGED:MULTIPLE_ACTIVE" if len(active) > 1 else "UNTRIAGED"
+        return label, warnings
+
+    strategy = str(policy.get("strategy", "overlay"))
+    winner = str(policy.get("winner", "")).strip()
+
+    if strategy == "overlay" and len(active) > 1:
+        warnings.append(f"{len(active)} active copies in {primary_agent or 'agent'}")
+    if strategy == "overlay" and winner and active:
+        if not any(winner in c["source"] or winner == c["tier"] or winner == c["name"] for c in active):
+            warnings.append(f"active copy does not match winner '{winner}'")
+    if strategy in ("overlay", "sync") and active and non_active:
+        check_freshness = policy.get("check_freshness", not bool(policy.get("members")))
+        if check_freshness:
+            for cand in non_active:
+                if cand.get("disabled"):
+                    continue
+                for act in active:
+                    if _is_strictly_newer(cand, act):
+                        warnings.append(
+                            f"stale winner: {cand['source']}/{cand['name']} "
+                            f"({cand['version'] or cand['mtime']}) > active "
+                            f"{act['source']}/{act['name']} ({act['version'] or act['mtime']})"
+                        )
+                        break
+
+    if warnings:
+        return f"WARN:{strategy}", warnings
+    return f"TRIAGED:{strategy}", warnings
+
+
+def collect_overlap_report(
+    skills: list[dict],
+    agents_cfg: dict[str, dict],
+    overlaps_cfg: dict[str, dict] | None = None,
+    inactive_keys: set[str] | None = None,
+) -> dict:
     """Build a read-only cross-tier overlap and unmanaged-drift report."""
-    managed_real_keys: set[str] = set()
+    overlaps_cfg = overlaps_cfg or {}
+    inactive_keys = inactive_keys or set()
+    known_real_keys: set[str] = set()
     entries: list[dict] = []
 
+    live_by_agent: dict[str, dict[str, dict]] = {}
     agent_kept_keys: dict[str, set[str]] = {}
+    synced_skills = [s for s in skills if s["source"].get("sync", True)]
+
     for agent_name, cfg in agents_cfg.items():
         if not cfg.get("enabled", False):
             continue
         tiers = cfg.get("tiers", [])
-        kept = filter_skills_for_agent(skills, agent_name, tiers, cfg)
+        kept = filter_skills_for_agent(synced_skills, agent_name, tiers, cfg)
         agent_kept_keys[agent_name] = {_real_path_key(s["path"] / "SKILL.md") for s in kept}
+        if cfg.get("skills_dir") or cfg.get("plugins_dir"):
+            live_by_agent[agent_name] = _scan_agent_live_skills(cfg)
+
+    primary_agent = "jetski" if "jetski" in live_by_agent else (
+        next(iter(live_by_agent)) if live_by_agent else None
+    )
 
     for s in skills:
         skill_md = s["path"] / "SKILL.md"
         real_key = _real_path_key(skill_md)
-        managed_real_keys.add(real_key)
+        known_real_keys.add(real_key)
         meta = extract_skill_metadata(skill_md)
+        is_synced = bool(s["source"].get("sync", True))
         status_by_agent: dict[str, str] = {}
-        for agent_name, kept_keys in agent_kept_keys.items():
-            if meta["disabled"]:
-                status_by_agent[agent_name] = "DISABLED"
-            elif real_key in kept_keys:
-                status_by_agent[agent_name] = "ACTIVE"
-            else:
-                status_by_agent[agent_name] = "EXCLUDED"
+        via_str = ""
+
+        if is_synced:
+            for agent_name, kept_keys in agent_kept_keys.items():
+                if meta["disabled"]:
+                    status_by_agent[agent_name] = "DISABLED"
+                elif real_key in kept_keys:
+                    status_by_agent[agent_name] = "ACTIVE"
+                else:
+                    status_by_agent[agent_name] = "EXCLUDED"
+        else:
+            for agent_name, live_map in live_by_agent.items():
+                hit = live_map.get(real_key)
+                if hit is None:
+                    status_by_agent[agent_name] = "ARCHIVED"
+                elif hit["plugin_disabled"]:
+                    status_by_agent[agent_name] = "DISABLED_PLUGIN"
+                elif meta["disabled"]:
+                    status_by_agent[agent_name] = "DISABLED"
+                else:
+                    status_by_agent[agent_name] = "ACTIVE"
+                    if hit["via"] and not via_str:
+                        via_str = hit["via"]
+
         entries.append({
             "name": s["name"],
             "norm_name": _normalize_skill_name(s["name"]),
             "dir_name": s["dir_name"],
             "tier": s["tier"],
             "source": s["source"]["name"],
+            "synced": is_synced,
+            "transitive": bool(via_str),
+            "via": via_str,
             "path": str(skill_md),
             "real_key": real_key,
             "version": meta["version"],
@@ -914,60 +1179,64 @@ def collect_overlap_report(skills: list[dict], agents_cfg: dict[str, dict]) -> d
             "bucket": f"{s['tier']}:{s['source']['name']}",
         })
 
-    # Scan enabled agents that expose local skill/plugin dirs for unmanaged installs.
-    seen_unmanaged_real: set[str] = set()
+    # Inspect live agent entries not already covered by registry.toml / local.toml sources.
+    seen_extra_real: set[str] = set()
     unmanaged_entries: list[dict] = []
-    for agent_name, cfg in agents_cfg.items():
-        if not cfg.get("enabled", False):
-            continue
-        skills_dir_raw = cfg.get("skills_dir", "")
-        plugins_dir_raw = cfg.get("plugins_dir", "")
-        scan_targets: list[tuple[Path, bool, str | None]] = []
-
-        if skills_dir_raw:
-            sdir = Path(skills_dir_raw).expanduser()
-            if sdir.is_dir():
-                for child in sorted(sdir.iterdir()):
-                    if (child / "SKILL.md").is_file():
-                        scan_targets.append((child, False, None))
-
-        if plugins_dir_raw:
-            pdir = Path(plugins_dir_raw).expanduser()
-            if pdir.is_dir():
-                for plugin in sorted(pdir.iterdir()):
-                    pskills = plugin / "skills"
-                    if not pskills.is_dir():
-                        continue
-                    for child in sorted(pskills.iterdir()):
-                        if (child / "SKILL.md").is_file():
-                            scan_targets.append((child, True, plugin.name))
-
-        for entry_dir, is_plugin, plugin_name in scan_targets:
-            skill_md = entry_dir / "SKILL.md"
-            real_key = _real_path_key(skill_md)
-            if real_key in managed_real_keys or real_key in seen_unmanaged_real:
+    for agent_name, live_map in live_by_agent.items():
+        for real_key, hit in sorted(live_map.items()):
+            if real_key in known_real_keys or real_key in inactive_keys or real_key in seen_extra_real:
                 continue
-            seen_unmanaged_real.add(real_key)
+            seen_extra_real.add(real_key)
+            skill_md = hit["skill_md"]
+            entry_dir = hit["entry_dir"]
             meta = extract_skill_metadata(skill_md)
-            bucket = _bucket_unmanaged_entry(entry_dir, is_plugin, plugin_name)
+            is_trans = bool(hit["via"])
+            if hit["plugin_disabled"]:
+                st = "DISABLED_PLUGIN"
+            elif meta["disabled"]:
+                st = "DISABLED"
+            else:
+                st = "ACTIVE"
+            if is_trans:
+                tier = "shared"
+                source = hit["via"]
+                bucket = hit["via"]
+            else:
+                tier = "unmanaged"
+                bucket = _bucket_unmanaged_entry(entry_dir, hit["is_plugin"], hit["plugin_name"])
+                source = bucket
             rec = {
                 "name": meta["name"],
                 "norm_name": _normalize_skill_name(str(meta["name"])),
                 "dir_name": entry_dir.name,
-                "tier": "unmanaged",
-                "source": bucket,
+                "tier": tier,
+                "source": source,
+                "synced": False,
+                "transitive": is_trans,
+                "via": hit["via"],
                 "path": str(skill_md),
                 "real_key": real_key,
                 "version": meta["version"],
                 "mtime": meta["mtime"],
                 "size_bytes": meta["size_bytes"],
                 "desc_chars": meta["desc_chars"],
-                "disabled": meta["disabled"],
-                "status_by_agent": {agent_name: "DISABLED" if meta["disabled"] else "ACTIVE"},
+                "disabled": meta["disabled"] or hit["plugin_disabled"],
+                "status_by_agent": {agent_name: st},
                 "bucket": bucket,
             }
             entries.append(rec)
-            unmanaged_entries.append(rec)
+            if tier == "unmanaged":
+                unmanaged_entries.append(rec)
+
+    # Deduplicate entries by real_key when multiple entries point to the same file.
+    deduped_entries: list[dict] = []
+    seen_entry_keys: set[str] = set()
+    for e in entries:
+        if e["real_key"] in seen_entry_keys:
+            continue
+        seen_entry_keys.add(e["real_key"])
+        deduped_entries.append(e)
+    entries = deduped_entries
 
     # Group duplicates by normalized name (- / _ folded, case-insensitive).
     by_norm: dict[str, list[dict]] = {}
@@ -975,21 +1244,55 @@ def collect_overlap_report(skills: list[dict], agents_cfg: dict[str, dict]) -> d
         by_norm.setdefault(e["norm_name"], []).append(e)
 
     overlaps: list[dict] = []
+    emitted_keys: set[str] = set()
     for norm_name, group in sorted(by_norm.items()):
-        distinct_real = {g["real_key"] for g in group}
-        if len(distinct_real) < 2:
+        if len(group) < 2:
             continue
         exact_names = {g["name"] for g in group}
         kind = "exact" if len(exact_names) == 1 else "normalized"
         sorted_group = sorted(
             group,
-            key=lambda g: (g["mtime"], g["size_bytes"], g["tier"]),
+            key=lambda g: (_version_tuple(str(g["version"])), g["mtime"], g["size_bytes"]),
             reverse=True,
         )
+        policy = overlaps_cfg.get(norm_name)
+        triage, warnings = _evaluate_overlap_triage(norm_name, sorted_group, policy, primary_agent)
         overlaps.append({
             "norm_name": norm_name,
             "kind": kind,
             "tiers": sorted({g["tier"] for g in sorted_group}),
+            "triage": triage,
+            "warnings": warnings,
+            "note": str(policy.get("note", "")) if policy else "",
+            "copies": sorted_group,
+        })
+        emitted_keys.add(norm_name)
+
+    # Explicit semantic overlap groups configured via [overlaps.<name>].members.
+    for group_name, policy in sorted(overlaps_cfg.items()):
+        members = policy.get("members") if isinstance(policy, dict) else None
+        if not members or group_name in emitted_keys:
+            continue
+        wanted_norms = {_normalize_skill_name(str(m)) for m in members}
+        group = [
+            e for e in entries
+            if e["norm_name"] in wanted_norms or _normalize_skill_name(e["dir_name"]) in wanted_norms
+        ]
+        if len(group) < 2:
+            continue
+        sorted_group = sorted(
+            group,
+            key=lambda g: (_version_tuple(str(g["version"])), g["mtime"], g["size_bytes"]),
+            reverse=True,
+        )
+        triage, warnings = _evaluate_overlap_triage(group_name, sorted_group, policy, primary_agent)
+        overlaps.append({
+            "norm_name": group_name,
+            "kind": "semantic",
+            "tiers": sorted({g["tier"] for g in sorted_group}),
+            "triage": triage,
+            "warnings": warnings,
+            "note": str(policy.get("note", "")),
             "copies": sorted_group,
         })
 
@@ -1013,15 +1316,51 @@ def collect_overlap_report(skills: list[dict], agents_cfg: dict[str, dict]) -> d
         )
     ]
 
-    managed_desc_chars = sum(e["desc_chars"] for e in entries if e["tier"] != "unmanaged")
+    # Per-agent live summary and per-tier summary.
+    agent_summaries: dict[str, dict] = {}
+    for agent_name in sorted(agent_kept_keys):
+        act_cfg = [
+            e for e in entries
+            if e["status_by_agent"].get(agent_name) == "ACTIVE" and not e["transitive"]
+        ]
+        act_tr = [
+            e for e in entries
+            if e["status_by_agent"].get(agent_name) == "ACTIVE" and e["transitive"]
+        ]
+        excl = [e for e in entries if e["status_by_agent"].get(agent_name) == "EXCLUDED"]
+        dis = [
+            e for e in entries
+            if e["status_by_agent"].get(agent_name) in ("DISABLED", "DISABLED_PLUGIN")
+        ]
+        arch = [e for e in entries if e["status_by_agent"].get(agent_name) == "ARCHIVED"]
+        agent_summaries[agent_name] = {
+            "active_config_skills": len(act_cfg),
+            "active_config_approx_tokens": round(sum(e["desc_chars"] for e in act_cfg) / 4),
+            "active_transitive_skills": len(act_tr),
+            "excluded_skills": len(excl),
+            "disabled_skills": len(dis),
+            "archived_skills": len(arch),
+        }
+
+    tier_counts: dict[str, int] = {}
+    for e in entries:
+        tier_counts[e["tier"]] = tier_counts.get(e["tier"], 0) + 1
+
+    managed_entries = [e for e in entries if e["tier"] != "unmanaged"]
     unmanaged_desc_chars = sum(u["desc_chars"] for u in unmanaged_entries)
+    warn_count = sum(1 for ov in overlaps if ov["triage"].startswith(("WARN:", "UNTRIAGED")))
     return {
         "summary": {
-            "managed_skills": len(skills),
+            "managed_skills": len(synced_skills),
+            "observed_skills": len(skills) - len(synced_skills),
+            "transitive_skills": sum(1 for e in entries if e["transitive"]),
             "unmanaged_skills": len(unmanaged_entries),
             "overlap_groups": len(overlaps),
-            "managed_approx_tokens": round(managed_desc_chars / 4),
+            "attention_overlaps": warn_count,
+            "managed_approx_tokens": round(sum(e["desc_chars"] for e in managed_entries if not e["transitive"]) / 4),
             "unmanaged_approx_tokens": round(unmanaged_desc_chars / 4),
+            "tiers": dict(sorted(tier_counts.items())),
+            "agents": agent_summaries,
         },
         "overlaps": overlaps,
         "unmanaged_buckets": drift_buckets,
@@ -1036,24 +1375,40 @@ def print_overlap_report(report: dict, as_json: bool = False) -> None:
     s = report["summary"]
     print("\n=== Cross-Tier Overlap & Drift Summary ===")
     print(
-        f"  managed={s['managed_skills']} (~{s['managed_approx_tokens']} tok)  "
-        f"unmanaged={s['unmanaged_skills']} (~{s['unmanaged_approx_tokens']} tok)  "
-        f"overlaps={s['overlap_groups']} group(s)"
+        f"  synced={s['managed_skills']}  observed={s['observed_skills']}  "
+        f"transitive={s['transitive_skills']}  unmanaged={s['unmanaged_skills']} "
+        f"(~{s['unmanaged_approx_tokens']} tok)  "
+        f"overlaps={s['overlap_groups']} ({s['attention_overlaps']} need attention)"
     )
+    if s.get("tiers"):
+        tiers_line = "  ".join(f"{k}={v}" for k, v in s["tiers"].items())
+        print(f"  tiers: {tiers_line}")
+    for agent_name, a in s.get("agents", {}).items():
+        tr = f" +{a['active_transitive_skills']} transitive" if a["active_transitive_skills"] else ""
+        print(
+            f"  agent[{agent_name}]: active={a['active_config_skills']} "
+            f"(~{a['active_config_approx_tokens']} tok){tr}  "
+            f"excluded={a['excluded_skills']}  disabled={a['disabled_skills']}  "
+            f"archived={a['archived_skills']}"
+        )
 
-    print("\n=== Overlaps (newest mtime first) ===")
+    print("\n=== Overlaps (newest first) ===")
     if not report["overlaps"]:
         print("  (none)")
     for ov in report["overlaps"]:
         tiers_str = ", ".join(ov["tiers"])
-        print(f"  * {ov['norm_name']} [{ov['kind']}] tiers=[{tiers_str}]")
+        print(f"  * {ov['norm_name']} [{ov['kind']}] [{ov['triage']}] tiers=[{tiers_str}]")
+        if ov.get("note"):
+            print(f"      note: {ov['note']}")
+        for w in ov.get("warnings", []):
+            print(f"      WARN: {w}")
         for c in ov["copies"]:
             ver = f"v{c['version']}" if c["version"] else "v?"
             st = ",".join(f"{a}:{v}" for a, v in sorted(c["status_by_agent"].items())) or "-"
             kb = c["size_bytes"] / 1024
             print(
                 f"      - {c['tier']:<12} {c['source']:<32} "
-                f"{c['name']}  {ver:<8} {c['mtime']}  {kb:>5.1f}KB  {c['desc_chars']:>4}c  [{st}]"
+                f"{c['name']:<32} {ver:<8} {c['mtime']}  {kb:>5.1f}KB  {c['desc_chars']:>4}c  [{st}]"
             )
 
     print("\n=== Unmanaged Drift (outside registry.toml + local.toml) ===")
@@ -1074,7 +1429,7 @@ def print_overlap_report(report: dict, as_json: bool = False) -> None:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    global DRY_RUN, VERBOSE, log
+    global DRY_RUN, VERBOSE, QUIET_LOG
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--verbose", action="store_true")
@@ -1086,7 +1441,7 @@ def main() -> int:
     ap.add_argument(
         "--list-tiers",
         action="store_true",
-        help="print resolved 3-tier inventory and per-agent subscriptions, then exit",
+        help="print resolved tier inventory and per-agent subscriptions, then exit",
     )
     ap.add_argument(
         "--overlaps",
@@ -1110,12 +1465,10 @@ def main() -> int:
     )
     args = ap.parse_args()
     DRY_RUN, VERBOSE = args.dry_run, args.verbose
-    quiet_stdout = bool(args.overlaps and args.json)
-    orig_log = log
-    if quiet_stdout:
-        log = lambda msg: None  # noqa: E731  (keep --json stdout pure JSON)
+    QUIET_LOG = bool(args.overlaps and (args.json or not args.verbose))
 
     if not REGISTRY_FILE.is_file():
+        QUIET_LOG = False
         log(f"ERROR: {REGISTRY_FILE} not found")
         return 1
     registry = load_registry()
@@ -1124,30 +1477,44 @@ def main() -> int:
     local_catalog_dir = Path(targets["local_catalog_dir"]).expanduser()
     host = registry.get("host", {"displayName": "Skills Registry"})
     overrides = registry.get("skill", {})
+    overlaps_cfg = registry.get("overlaps", {})
     sources = registry.get("source", [])
 
     skills: list[dict] = []
+    inactive_paths: list[Path] = []
     for source in sources:
-        if args.clone_missing:
+        if args.clone_missing and source.get("sync", True):
             clone_missing(source)
-        skills.extend(discover(source, overrides))
+        skills.extend(discover(source, overrides, inactive_out=inactive_paths))
+
+    synced_sources = [s for s in sources if s.get("sync", True)]
+    synced_skills = [s for s in skills if s["source"].get("sync", True)]
+    observed_count = len(skills) - len(synced_skills)
+    inactive_keys = {_real_path_key(p) for p in inactive_paths}
 
     agents_cfg = default_agents_config(targets)
     for name, cfg in registry.get("agents", {}).items():
         agents_cfg[name] = agents_cfg.get(name, {}) | cfg
-    register_managed_roots(sources, agents_cfg)
+    register_managed_roots(synced_sources, agents_cfg)
 
-    log(f"{len(skills)} active skill(s) resolved across {len({s['tier'] for s in skills})} tier(s)")
+    obs_note = f" (+{observed_count} observe-only)" if observed_count else ""
+    log(
+        f"{len(synced_skills)} active skill(s) resolved{obs_note} "
+        f"across {len({s['tier'] for s in skills})} tier(s)"
+    )
 
     if args.list_tiers:
         print_tier_report(skills, agents_cfg)
         return 0
 
     if args.overlaps:
-        report = collect_overlap_report(skills, agents_cfg)
+        report = collect_overlap_report(
+            skills,
+            agents_cfg,
+            overlaps_cfg=overlaps_cfg,
+            inactive_keys=inactive_keys,
+        )
         print_overlap_report(report, as_json=args.json)
-        if quiet_stdout:
-            log = orig_log
         return 0
 
     selected_agents = (
@@ -1167,18 +1534,18 @@ def main() -> int:
 
         kind = cfg.get("kind", "symlink-dir")
         if kind == "jetski":
-            sync_jetski(agent_name, cfg, skills)
+            sync_jetski(agent_name, cfg, synced_skills)
         elif kind == "cloudcode":
-            sync_cloudcode(agent_name, cfg, skills)
+            sync_cloudcode(agent_name, cfg, synced_skills)
         elif kind == "symlink-dir":
-            sync_generic_agent(agent_name, cfg, skills)
+            sync_generic_agent(agent_name, cfg, synced_skills)
         else:
             log(f"ERROR: unsupported agent kind {kind!r} for {agent_name}")
             return 1
 
     # Write catalogs on full runs (skip rewriting repo catalogs when --agents/--tiers scoped)
     if not args.agents and tier_override is None:
-        write_catalogs(host, sources, skills, local_catalog_dir)
+        write_catalogs(host, synced_sources, synced_skills, local_catalog_dir)
 
     log("done")
     return 0

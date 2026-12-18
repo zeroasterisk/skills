@@ -316,6 +316,131 @@ path = "{team}"
         self.assertIn("foo-bar [normalized]", text_out)
         self.assertIn("plugin:ext-plugin", text_out)
 
+    def test_observe_only_transitive_disabled_and_triage_policies(self) -> None:
+        import json
+
+        # Create an external observe-only plugin with a bundled skill + transitive skills.json,
+        # plus a disabled plugin and an archived external skill directory.
+        depot = self.tmp / "fake-depot/repo"
+        write(
+            depot / "shared/humanizer/SKILL.md",
+            "---\nname: humanizer\ndescription: shared v4\nmetadata:\n  version: \"4.0.0\"\n---\n",
+        )
+        write(
+            self.repo / "plugins/p2/skills/humanizer/SKILL.md",
+            "---\nname: humanizer\ndescription: oss v2\nmetadata:\n  version: \"2.0.0\"\n---\n",
+        )
+        write(
+            self.repo / "plugins/p2/skills/inactive-one/SKILL.md",
+            "---\nname: inactive-one\ndescription: inactive\ndisable-model-invocation: true\n---\n",
+        )
+        # External plugin installed directly into plugins_dir (not managed by sync.py).
+        ext_plug = self.plugins_dir / "ext-bundle"
+        write(ext_plug / "plugin.json", json.dumps({"name": "ext-bundle"}))
+        write(
+            ext_plug / "skills/a/SKILL.md",
+            "---\nname: a\ndescription: ext copy of a (older)\nmetadata:\n  version: \"1.0.0\"\n---\n",
+        )
+        write(
+            ext_plug / "skills.json",
+            json.dumps({"entries": [{"path": "repo/shared/humanizer"}]}),
+        )
+        # Bump OSS copy of `a` to 2.0.0 so we test STALE_WINNER warning when ext-bundle wins.
+        write(
+            self.repo / "plugins/p1/skills/a/SKILL.md",
+            "---\nname: a\ndescription: oss copy of a (newer)\nmetadata:\n  version: \"2.0.0\"\n---\n",
+        )
+        # Disabled plugin in plugins_dir.
+        dis_plug = self.plugins_dir / "off-plug"
+        write(dis_plug / "plugin.json", json.dumps({"name": "off-plug"}))
+        write(dis_plug / "skills/off-skill/SKILL.md", "---\nname: off-skill\ndescription: off\n---\n")
+        # Archived external source (not linked into plugins_dir/skills_dir).
+        archived = self.tmp / "ext-archived/skills/old-tool"
+        write(archived / "SKILL.md", "---\nname: old-tool\ndescription: archived\n---\n")
+
+        write(
+            self.home / ".config/skills-sync/local.toml",
+            f"""
+[agents.jetski]
+tiers = ["zeroasterisk"]
+exclude_skills = ["a", "humanizer"]
+disabled_plugins = ["off-plug"]
+
+[agents.jetski.path_prefixes]
+repo = "{depot}"
+
+[skill.inactive-one]
+active = false
+
+[[source]]
+name = "work/ext-bundle"
+tier = "work"
+path = "{ext_plug}"
+sync = false
+
+[[source]]
+name = "ext/off-plug"
+tier = "external"
+path = "{dis_plug}"
+sync = false
+
+[[source]]
+name = "ext/archived"
+tier = "external"
+path = "{self.tmp / 'ext-archived/skills'}"
+sync = false
+
+[overlaps.humanizer]
+strategy = "overlay"
+winner = "shared"
+note = "shared v4 wins in jetski"
+
+[overlaps.a]
+strategy = "overlay"
+winner = "work/ext-bundle"
+note = "intentional stale-winner check"
+
+[overlaps.semantic-pair]
+strategy = "keep-all"
+members = ["b", "c"]
+note = "both stay active"
+""",
+        )
+
+        # Running sync must NOT symlink observe-only sources or touch ext-bundle.
+        self.run_sync()
+        self.assertFalse((self.skills_dir / "old-tool").exists())
+        self.assertTrue((ext_plug / "plugin.json").is_file())
+        # Public ai-catalog.json must not include observe-only skills.
+        pub_cat = json.loads((self.repo / "ai-catalog.json").read_text(encoding="utf-8"))
+        pub_names = {e["displayName"] for e in pub_cat["entries"]}
+        self.assertNotIn("old-tool", pub_names)
+        self.assertNotIn("off-skill", pub_names)
+
+        # --list-tiers should show observed count and NOT add observe-only to synced subscription count.
+        lt = self.run_sync("--list-tiers")
+        self.assertIn("observed=", lt)
+        self.assertEqual(
+            int(next(l for l in lt.splitlines() if l.strip().startswith("- jetski")).split("->")[1].split()[0]),
+            4,  # b, c, plain/p1, plain/cat/other (a, humanizer excluded; inactive-one inactive)
+        )
+
+        # --overlaps --json checks.
+        data = json.loads(self.run_sync("--overlaps", "--json"))
+        self.assertEqual(data["summary"]["unmanaged_skills"], 0)
+        by_norm = {ov["norm_name"]: ov for ov in data["overlaps"]}
+        self.assertEqual(by_norm["humanizer"]["triage"], "TRIAGED:overlay")
+        self.assertEqual(by_norm["a"]["triage"], "WARN:overlay")
+        self.assertTrue(any("stale winner" in w for w in by_norm["a"]["warnings"]))
+        self.assertEqual(by_norm["semantic-pair"]["kind"], "semantic")
+        self.assertEqual(by_norm["semantic-pair"]["triage"], "TRIAGED:keep-all")
+
+        # Verify disabled plugin & archived statuses via agent summary.
+        j = data["summary"]["agents"]["jetski"]
+        self.assertGreaterEqual(j["disabled_skills"], 1)
+        self.assertEqual(j["archived_skills"], 1)
+        self.assertEqual(j["active_transitive_skills"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
