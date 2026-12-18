@@ -390,7 +390,7 @@
       "identifier": "urn:air:github.com:zeroasterisk:humanizer",
       "displayName": "humanizer",
       "type": "application/ai-skill+md",
-      "description": "Rewrite AI-sounding text so it reads naturally without changing what it says. Use when editing or reviewing prose for inflated claims, sales language, vague sources, repetitive structure, stock AI words, passive voice, filler, or chatbot artifacts. Based on Wikipedia's \"Signs of AI writing.\" Don't use for writing new text in Alan's voice (use alan-writing-style or alanblount_voice).",
+      "description": "Rewrite AI-sounding text so it reads like the writer without changing what it says. Use when editing or reviewing prose for AI tells: not-X-but-Y contrasts, one-line closers, staged openers, forced triads, dashes everywhere, inflated claims, sales language, stock AI words, bold labels, or filler.",
       "tags": [
         "writing",
         "humanizer",
@@ -754,21 +754,6 @@
       "url": "https://github.com/ghchinoy/agent-skills/tree/main/plugins/repo-authoring/skills/repository-change-recap"
     },
     {
-      "identifier": "urn:air:github.com:voodootikigod:adlc",
-      "displayName": "adlc",
-      "type": "application/ai-skill+md",
-      "description": "Routes agentic development work to the right Agentic Development Lifecycle (ADLC) gate in Gemini (Antigravity/JetSki). Use when shaping a spec or ticket, deciding how to fan out work to models, protecting frozen rails during a build, prosecuting a change before merge, or distilling repeated review findings into defenses. Triggers on \"shape this spec\", \"is this ticket ready\", \"freeze these tests\", \"prosecute this change\", \"is this safe to merge\", \"ADLC\", \"which gate\", \"spec-lint\", \"premortem\", \"coldstart\", \"rails-guard\", \"hollow-test\", \"behavior-diff\".",
-      "tags": [],
-      "metadata": {
-        "source": "voodootikigod/adlc",
-        "tier": "zeroasterisk",
-        "audience": "public",
-        "agents": "tier:zeroasterisk",
-        "relativePath": "adlc/skills/adlc"
-      },
-      "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc"
-    },
-    {
       "identifier": "urn:air:github.com:voodootikigod:adlc-doctrine",
       "displayName": "adlc-doctrine",
       "type": "application/ai-skill+md",
@@ -812,6 +797,21 @@
         "relativePath": "adlc/skills/adlc-self-orchestrate"
       },
       "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc-self-orchestrate"
+    },
+    {
+      "identifier": "urn:air:github.com:voodootikigod:adlc",
+      "displayName": "adlc",
+      "type": "application/ai-skill+md",
+      "description": "Routes agentic development work to the right Agentic Development Lifecycle (ADLC) gate in Gemini (Antigravity/JetSki). Use when shaping a spec or ticket, deciding how to fan out work to models, protecting frozen rails during a build, prosecuting a change before merge, or distilling repeated review findings into defenses. Triggers on \"shape this spec\", \"is this ticket ready\", \"freeze these tests\", \"prosecute this change\", \"is this safe to merge\", \"ADLC\", \"which gate\", \"spec-lint\", \"premortem\", \"coldstart\", \"rails-guard\", \"hollow-test\", \"behavior-diff\".",
+      "tags": [],
+      "metadata": {
+        "source": "voodootikigod/adlc",
+        "tier": "zeroasterisk",
+        "audience": "public",
+        "agents": "tier:zeroasterisk",
+        "relativePath": "adlc/skills/adlc"
+      },
+      "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc"
     }
   ]
 }

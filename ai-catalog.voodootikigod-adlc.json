@@ -6,21 +6,6 @@
   },
   "entries": [
     {
-      "identifier": "urn:air:github.com:voodootikigod:adlc",
-      "displayName": "adlc",
-      "type": "application/ai-skill+md",
-      "description": "Routes agentic development work to the right Agentic Development Lifecycle (ADLC) gate in Gemini (Antigravity/JetSki). Use when shaping a spec or ticket, deciding how to fan out work to models, protecting frozen rails during a build, prosecuting a change before merge, or distilling repeated review findings into defenses. Triggers on \"shape this spec\", \"is this ticket ready\", \"freeze these tests\", \"prosecute this change\", \"is this safe to merge\", \"ADLC\", \"which gate\", \"spec-lint\", \"premortem\", \"coldstart\", \"rails-guard\", \"hollow-test\", \"behavior-diff\".",
-      "tags": [],
-      "metadata": {
-        "source": "voodootikigod/adlc",
-        "tier": "zeroasterisk",
-        "audience": "public",
-        "agents": "tier:zeroasterisk",
-        "relativePath": "adlc/skills/adlc"
-      },
-      "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc"
-    },
-    {
       "identifier": "urn:air:github.com:voodootikigod:adlc-doctrine",
       "displayName": "adlc-doctrine",
       "type": "application/ai-skill+md",
@@ -64,6 +49,21 @@
         "relativePath": "adlc/skills/adlc-self-orchestrate"
       },
       "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc-self-orchestrate"
+    },
+    {
+      "identifier": "urn:air:github.com:voodootikigod:adlc",
+      "displayName": "adlc",
+      "type": "application/ai-skill+md",
+      "description": "Routes agentic development work to the right Agentic Development Lifecycle (ADLC) gate in Gemini (Antigravity/JetSki). Use when shaping a spec or ticket, deciding how to fan out work to models, protecting frozen rails during a build, prosecuting a change before merge, or distilling repeated review findings into defenses. Triggers on \"shape this spec\", \"is this ticket ready\", \"freeze these tests\", \"prosecute this change\", \"is this safe to merge\", \"ADLC\", \"which gate\", \"spec-lint\", \"premortem\", \"coldstart\", \"rails-guard\", \"hollow-test\", \"behavior-diff\".",
+      "tags": [],
+      "metadata": {
+        "source": "voodootikigod/adlc",
+        "tier": "zeroasterisk",
+        "audience": "public",
+        "agents": "tier:zeroasterisk",
+        "relativePath": "adlc/skills/adlc"
+      },
+      "url": "https://github.com/voodootikigod/adlc/tree/main/adlc/skills/adlc"
     }
   ]
 }

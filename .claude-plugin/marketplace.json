@@ -204,7 +204,8 @@
       "skills": [
         "./plugins/writing-and-editorial/skills/alan-writing-style",
         "./plugins/writing-and-editorial/skills/humanizer"
-      ]
+      ],
+      "version": "1.5.0"
     }
   ]
 }
