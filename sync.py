@@ -36,6 +36,8 @@ Catalog isolation:
 Usage:
   ./sync.py                                       # sync enabled agents & catalogs
   ./sync.py --list-tiers                          # inspect tiers, counts & agent routing
+  ./sync.py --overlaps                            # read-only cross-tier overlap & drift report
+  ./sync.py --overlaps --json                     # machine-readable overlap & drift report
   ./sync.py --dry-run                             # preview all actions without changes
   ./sync.py --agents claude                       # one-shot sync for an opt-in agent
   ./sync.py --agents claude --tiers zeroasterisk,opm
@@ -46,6 +48,7 @@ Stdlib only (tomllib, json, os, pathlib). No pyyaml, no jq.
 from __future__ import annotations
 
 import argparse
+import datetime
 import fnmatch
 import json
 import os
@@ -192,6 +195,47 @@ def parse_frontmatter(skill_md: Path) -> dict[str, str]:
             buf.append(line)
     flush()
     return fm
+
+
+def extract_skill_metadata(skill_md: Path) -> dict[str, object]:
+    """Read version, mtime, size, description length, and disable flag from SKILL.md."""
+    fm = parse_frontmatter(skill_md)
+    version = fm.get("version", "")
+    if not version:
+        try:
+            text = skill_md.read_text(encoding="utf-8", errors="replace")
+            if text.startswith("\ufeff"):
+                text = text[1:]
+            m = re.match(r"\A---\n(.*?)\n---", text, re.DOTALL)
+            if m:
+                vm = re.search(
+                    r"^metadata:\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*['\"]?([^'\"\n]+)['\"]?",
+                    m.group(1),
+                    re.MULTILINE,
+                )
+                if vm:
+                    version = vm.group(1).strip()
+        except OSError:
+            pass
+    try:
+        st = skill_md.stat()
+        mtime = datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime(
+            "%Y-%m-%d"
+        )
+        size_bytes = st.st_size
+    except OSError:
+        mtime = ""
+        size_bytes = 0
+    desc = fm.get("description", "")
+    disabled = str(fm.get("disable-model-invocation", "")).lower() == "true"
+    return {
+        "name": fm.get("name") or skill_md.parent.name,
+        "version": version,
+        "mtime": mtime,
+        "size_bytes": size_bytes,
+        "desc_chars": len(desc),
+        "disabled": disabled,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -799,10 +843,238 @@ def print_tier_report(skills: list[dict], agents_cfg: dict[str, dict]) -> None:
     print()
 
 
+def _normalize_skill_name(name: str) -> str:
+    return re.sub(r"[-_]+", "-", name.strip().lower())
+
+
+def _real_path_key(path: Path) -> str:
+    try:
+        return os.path.realpath(path)
+    except OSError:
+        return os.path.abspath(str(path))
+
+
+def _bucket_unmanaged_entry(entry: Path, is_plugin: bool, plugin_name: str | None) -> str:
+    if is_plugin and plugin_name:
+        return f"plugin:{plugin_name}"
+    if entry.is_symlink():
+        real = _real_path_key(entry)
+        parent_str = str(Path(real).parent)
+        # Collapse numeric depot snapshot prefixes into a stable label.
+        m = re.match(r"^.*/\d+/depot/(.+)$", parent_str)
+        if m:
+            return f"depot:{m.group(1)}"
+        home = str(Path.home())
+        if parent_str.startswith(home + "/"):
+            return "~/" + parent_str[len(home) + 1 :]
+        return parent_str
+    return "local:standalone"
+
+
+def collect_overlap_report(skills: list[dict], agents_cfg: dict[str, dict]) -> dict:
+    """Build a read-only cross-tier overlap and unmanaged-drift report."""
+    managed_real_keys: set[str] = set()
+    entries: list[dict] = []
+
+    agent_kept_keys: dict[str, set[str]] = {}
+    for agent_name, cfg in agents_cfg.items():
+        if not cfg.get("enabled", False):
+            continue
+        tiers = cfg.get("tiers", [])
+        kept = filter_skills_for_agent(skills, agent_name, tiers, cfg)
+        agent_kept_keys[agent_name] = {_real_path_key(s["path"] / "SKILL.md") for s in kept}
+
+    for s in skills:
+        skill_md = s["path"] / "SKILL.md"
+        real_key = _real_path_key(skill_md)
+        managed_real_keys.add(real_key)
+        meta = extract_skill_metadata(skill_md)
+        status_by_agent: dict[str, str] = {}
+        for agent_name, kept_keys in agent_kept_keys.items():
+            if meta["disabled"]:
+                status_by_agent[agent_name] = "DISABLED"
+            elif real_key in kept_keys:
+                status_by_agent[agent_name] = "ACTIVE"
+            else:
+                status_by_agent[agent_name] = "EXCLUDED"
+        entries.append({
+            "name": s["name"],
+            "norm_name": _normalize_skill_name(s["name"]),
+            "dir_name": s["dir_name"],
+            "tier": s["tier"],
+            "source": s["source"]["name"],
+            "path": str(skill_md),
+            "real_key": real_key,
+            "version": meta["version"],
+            "mtime": meta["mtime"],
+            "size_bytes": meta["size_bytes"],
+            "desc_chars": meta["desc_chars"],
+            "disabled": meta["disabled"],
+            "status_by_agent": status_by_agent,
+            "bucket": f"{s['tier']}:{s['source']['name']}",
+        })
+
+    # Scan enabled agents that expose local skill/plugin dirs for unmanaged installs.
+    seen_unmanaged_real: set[str] = set()
+    unmanaged_entries: list[dict] = []
+    for agent_name, cfg in agents_cfg.items():
+        if not cfg.get("enabled", False):
+            continue
+        skills_dir_raw = cfg.get("skills_dir", "")
+        plugins_dir_raw = cfg.get("plugins_dir", "")
+        scan_targets: list[tuple[Path, bool, str | None]] = []
+
+        if skills_dir_raw:
+            sdir = Path(skills_dir_raw).expanduser()
+            if sdir.is_dir():
+                for child in sorted(sdir.iterdir()):
+                    if (child / "SKILL.md").is_file():
+                        scan_targets.append((child, False, None))
+
+        if plugins_dir_raw:
+            pdir = Path(plugins_dir_raw).expanduser()
+            if pdir.is_dir():
+                for plugin in sorted(pdir.iterdir()):
+                    pskills = plugin / "skills"
+                    if not pskills.is_dir():
+                        continue
+                    for child in sorted(pskills.iterdir()):
+                        if (child / "SKILL.md").is_file():
+                            scan_targets.append((child, True, plugin.name))
+
+        for entry_dir, is_plugin, plugin_name in scan_targets:
+            skill_md = entry_dir / "SKILL.md"
+            real_key = _real_path_key(skill_md)
+            if real_key in managed_real_keys or real_key in seen_unmanaged_real:
+                continue
+            seen_unmanaged_real.add(real_key)
+            meta = extract_skill_metadata(skill_md)
+            bucket = _bucket_unmanaged_entry(entry_dir, is_plugin, plugin_name)
+            rec = {
+                "name": meta["name"],
+                "norm_name": _normalize_skill_name(str(meta["name"])),
+                "dir_name": entry_dir.name,
+                "tier": "unmanaged",
+                "source": bucket,
+                "path": str(skill_md),
+                "real_key": real_key,
+                "version": meta["version"],
+                "mtime": meta["mtime"],
+                "size_bytes": meta["size_bytes"],
+                "desc_chars": meta["desc_chars"],
+                "disabled": meta["disabled"],
+                "status_by_agent": {agent_name: "DISABLED" if meta["disabled"] else "ACTIVE"},
+                "bucket": bucket,
+            }
+            entries.append(rec)
+            unmanaged_entries.append(rec)
+
+    # Group duplicates by normalized name (- / _ folded, case-insensitive).
+    by_norm: dict[str, list[dict]] = {}
+    for e in entries:
+        by_norm.setdefault(e["norm_name"], []).append(e)
+
+    overlaps: list[dict] = []
+    for norm_name, group in sorted(by_norm.items()):
+        distinct_real = {g["real_key"] for g in group}
+        if len(distinct_real) < 2:
+            continue
+        exact_names = {g["name"] for g in group}
+        kind = "exact" if len(exact_names) == 1 else "normalized"
+        sorted_group = sorted(
+            group,
+            key=lambda g: (g["mtime"], g["size_bytes"], g["tier"]),
+            reverse=True,
+        )
+        overlaps.append({
+            "norm_name": norm_name,
+            "kind": kind,
+            "tiers": sorted({g["tier"] for g in sorted_group}),
+            "copies": sorted_group,
+        })
+
+    # Group unmanaged drift by bucket.
+    drift_by_bucket: dict[str, list[dict]] = {}
+    for u in unmanaged_entries:
+        drift_by_bucket.setdefault(u["bucket"], []).append(u)
+
+    drift_buckets = [
+        {
+            "bucket": bucket,
+            "count": len(items),
+            "desc_chars": sum(i["desc_chars"] for i in items),
+            "approx_tokens": round(sum(i["desc_chars"] for i in items) / 4),
+            "disabled_count": sum(1 for i in items if i["disabled"]),
+            "skills": sorted(i["name"] for i in items),
+        }
+        for bucket, items in sorted(
+            drift_by_bucket.items(),
+            key=lambda kv: (-len(kv[1]), -sum(i["desc_chars"] for i in kv[1]), kv[0]),
+        )
+    ]
+
+    managed_desc_chars = sum(e["desc_chars"] for e in entries if e["tier"] != "unmanaged")
+    unmanaged_desc_chars = sum(u["desc_chars"] for u in unmanaged_entries)
+    return {
+        "summary": {
+            "managed_skills": len(skills),
+            "unmanaged_skills": len(unmanaged_entries),
+            "overlap_groups": len(overlaps),
+            "managed_approx_tokens": round(managed_desc_chars / 4),
+            "unmanaged_approx_tokens": round(unmanaged_desc_chars / 4),
+        },
+        "overlaps": overlaps,
+        "unmanaged_buckets": drift_buckets,
+    }
+
+
+def print_overlap_report(report: dict, as_json: bool = False) -> None:
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return
+
+    s = report["summary"]
+    print("\n=== Cross-Tier Overlap & Drift Summary ===")
+    print(
+        f"  managed={s['managed_skills']} (~{s['managed_approx_tokens']} tok)  "
+        f"unmanaged={s['unmanaged_skills']} (~{s['unmanaged_approx_tokens']} tok)  "
+        f"overlaps={s['overlap_groups']} group(s)"
+    )
+
+    print("\n=== Overlaps (newest mtime first) ===")
+    if not report["overlaps"]:
+        print("  (none)")
+    for ov in report["overlaps"]:
+        tiers_str = ", ".join(ov["tiers"])
+        print(f"  * {ov['norm_name']} [{ov['kind']}] tiers=[{tiers_str}]")
+        for c in ov["copies"]:
+            ver = f"v{c['version']}" if c["version"] else "v?"
+            st = ",".join(f"{a}:{v}" for a, v in sorted(c["status_by_agent"].items())) or "-"
+            kb = c["size_bytes"] / 1024
+            print(
+                f"      - {c['tier']:<12} {c['source']:<32} "
+                f"{c['name']}  {ver:<8} {c['mtime']}  {kb:>5.1f}KB  {c['desc_chars']:>4}c  [{st}]"
+            )
+
+    print("\n=== Unmanaged Drift (outside registry.toml + local.toml) ===")
+    if not report["unmanaged_buckets"]:
+        print("  (none)")
+    for b in report["unmanaged_buckets"]:
+        dis = f" ({b['disabled_count']} off)" if b["disabled_count"] else ""
+        preview = ", ".join(b["skills"][:6])
+        if len(b["skills"]) > 6:
+            preview += f", +{len(b['skills']) - 6} more"
+        print(
+            f"  - {b['bucket']:<38} {b['count']:>2} skill(s){dis:<9} "
+            f"~{b['approx_tokens']:>4} tok | {preview}"
+        )
+    print()
+
+
 # ---------------------------------------------------------------------------
 
 def main() -> int:
-    global DRY_RUN, VERBOSE
+    global DRY_RUN, VERBOSE, log
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--verbose", action="store_true")
@@ -817,6 +1089,16 @@ def main() -> int:
         help="print resolved 3-tier inventory and per-agent subscriptions, then exit",
     )
     ap.add_argument(
+        "--overlaps",
+        action="store_true",
+        help="print read-only cross-tier overlap and unmanaged-drift report, then exit",
+    )
+    ap.add_argument(
+        "--json",
+        action="store_true",
+        help="emit JSON output for --overlaps",
+    )
+    ap.add_argument(
         "--agents",
         default="",
         help="comma-separated agent names to sync (e.g. jetski,cloudcode,claude); runs even if opt-in",
@@ -828,6 +1110,10 @@ def main() -> int:
     )
     args = ap.parse_args()
     DRY_RUN, VERBOSE = args.dry_run, args.verbose
+    quiet_stdout = bool(args.overlaps and args.json)
+    orig_log = log
+    if quiet_stdout:
+        log = lambda msg: None  # noqa: E731  (keep --json stdout pure JSON)
 
     if not REGISTRY_FILE.is_file():
         log(f"ERROR: {REGISTRY_FILE} not found")
@@ -855,6 +1141,13 @@ def main() -> int:
 
     if args.list_tiers:
         print_tier_report(skills, agents_cfg)
+        return 0
+
+    if args.overlaps:
+        report = collect_overlap_report(skills, agents_cfg)
+        print_overlap_report(report, as_json=args.json)
+        if quiet_stdout:
+            log = orig_log
         return 0
 
     selected_agents = (

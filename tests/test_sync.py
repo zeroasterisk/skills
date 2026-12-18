@@ -248,5 +248,74 @@ class DryRunTest(FakeEnv):
         self.assertNotIn(f"{self.plugins_dir / 'p1' / 'skills' / 'a'}", out)
 
 
+class OverlapReportTest(FakeEnv):
+    def test_detects_exact_and_normalized_overlaps_and_ignores_materialized_managed(self) -> None:
+        import json
+
+        # Add a second tier with an exact dup ("a") and normalized collision ("foo_bar" vs "foo-bar").
+        team = self.tmp / "team"
+        write(
+            team / "a/SKILL.md",
+            "---\nname: a\ndescription: team copy of a\nmetadata:\n  version: \"2.0.0\"\n---\nbody\n",
+        )
+        write(
+            self.repo / "plain/foo-bar/SKILL.md",
+            "---\nname: foo-bar\ndescription: oss copy\nmetadata:\n  version: \"1.3.0\"\n---\nbody\n",
+        )
+        write(
+            team / "foo_bar/SKILL.md",
+            "---\nname: foo_bar\ndescription: team copy\nmetadata:\n  version: \"1.1.0\"\n---\nbody\n",
+        )
+        write(
+            self.home / ".config/skills-sync/local.toml",
+            f"""
+[agents.jetski]
+tiers = ["zeroasterisk", "opm"]
+exclude_skills = ["b"]
+
+[[source]]
+name = "fake/team"
+tier = "opm"
+path = "{team}"
+""",
+        )
+        # Sync first so p1 is materialized (not plain symlink) — must NOT count as unmanaged drift.
+        self.run_sync()
+
+        # Add one unmanaged plugin skill and one unmanaged standalone disabled skill.
+        write(
+            self.plugins_dir / "ext-plugin/skills/ext-one/SKILL.md",
+            "---\nname: ext-one\ndescription: external skill\n---\nbody\n",
+        )
+        write(
+            self.skills_dir / "local-off/SKILL.md",
+            "---\nname: local-off\ndescription: disabled local skill\ndisable-model-invocation: true\n---\nbody\n",
+        )
+
+        before = snapshot(self.home)
+        raw_json = self.run_sync("--overlaps", "--json")
+        self.assertEqual(before, snapshot(self.home))
+
+        data = json.loads(raw_json)
+        self.assertEqual(data["summary"]["unmanaged_skills"], 2)
+        self.assertEqual(data["summary"]["overlap_groups"], 2)
+
+        by_norm = {ov["norm_name"]: ov for ov in data["overlaps"]}
+        self.assertEqual(by_norm["a"]["kind"], "exact")
+        self.assertEqual(by_norm["foo-bar"]["kind"], "normalized")
+        versions = {c["tier"]: c["version"] for c in by_norm["foo-bar"]["copies"]}
+        self.assertEqual(versions, {"zeroasterisk": "1.3.0", "opm": "1.1.0"})
+
+        buckets = {b["bucket"]: b for b in data["unmanaged_buckets"]}
+        self.assertIn("plugin:ext-plugin", buckets)
+        self.assertIn("local:standalone", buckets)
+        self.assertEqual(buckets["local:standalone"]["disabled_count"], 1)
+
+        text_out = self.run_sync("--overlaps")
+        self.assertIn("Cross-Tier Overlap & Drift Summary", text_out)
+        self.assertIn("foo-bar [normalized]", text_out)
+        self.assertIn("plugin:ext-plugin", text_out)
+
+
 if __name__ == "__main__":
     unittest.main()
